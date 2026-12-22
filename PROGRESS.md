@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp0 (Setup)
-Next task: install the tools and get the API keys (owner)
+Next task: get the openFDA, Groq and Gemini keys into .env (owner)
 Last updated: 2026-12-22
 
 ## Checkpoints
@@ -20,9 +20,9 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Current tasks (cp0)
 - [ ] Check the apprenticeship contract or ask HR about outside projects
-- [ ] Install VS Code, Git, Python, uv, Docker
+- [x] Install VS Code, Git, Python, uv, Docker
 - [ ] Set up Antigravity, Copilot Free and Codex with personal accounts
-- [ ] Get openFDA, NVIDIA and Google AI Studio keys; put them in .env
+- [ ] Get openFDA, Groq and Google AI Studio keys; put them in .env
 - [x] Create the repo with .gitignore (.env, data/raw, model cache)
 - [x] Add one passing test and a `make test` target
 
@@ -37,3 +37,8 @@ Newest first: date, what was done, what is next, what is broken.
 
 ## Decisions and open questions
 - Therapeutic area: proposed type 2 diabetes, not yet confirmed.
+- 2026-12-22: NVIDIA dropped. Answering model: Groq free tier; judge and backup stay on Gemini.
+  Model ID chosen later: openai/gpt-oss-120b. Open: whether the daily cap is enough for the cp6 run.
+- 2026-12-22: Owner installed the tools on an 8 GB laptop and reports all checks passed.
+  Next: API keys.
+- 2026-12-22: Groq key works. Answering model: openai/gpt-oss-120b.
