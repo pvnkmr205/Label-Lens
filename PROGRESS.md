@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp0 (Setup)
-Next task: push the scaffold to a private GitHub repository, then add one passing test and `make test`
+Next task: install the tools and get the API keys (owner)
 Last updated: 2026-12-22
 
 ## Checkpoints
@@ -23,12 +23,14 @@ Tick a box only when everything under "done when" is true, then run:
 - [ ] Install VS Code, Git, Python, uv, Docker
 - [ ] Set up Antigravity, Copilot Free and Codex with personal accounts
 - [ ] Get openFDA, NVIDIA and Google AI Studio keys; put them in .env
-- [ ] Create the repo with .gitignore (.env, data/raw, model cache)
-- [ ] Add one passing test and a `make test` target
+- [x] Create the repo with .gitignore (.env, data/raw, model cache)
+- [x] Add one passing test and a `make test` target
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-22: Added tests/test_package.py, Makefile (`make test`), pytest and ruff. Owner reported
+  the repo step done. Next: tools, API keys, contract check. cp0 stays open.
 - 2026-12-22: Folder structure, .gitignore, README and pyproject.toml drafted. Next: push to
   GitHub (private), then the first test and `make test`. No tests exist yet; contract not checked.
 - 2026-12-21: PRD and checkpoint plan written. Nothing built yet.
