@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+@dataclass(frozen=True)
+class OpenFDAConfig:
+    base_url: str
+    api_key_env: str
+    env_file: str
+    product_type_field: str
+    product_type_value: str
+    generic_name_field: str
+    page_size: int
+    max_skip: int
+    timeout_seconds: float
+    request_delay_seconds: float
+    max_retries: int
+    retry_backoff_seconds: float
+    raw_dir: str
+    source_subdir: str
+    manifest_filename: str
+
+
+@dataclass(frozen=True)
+class DrugSpec:
+    name: str
+    drug_class: str
+    generic_name_terms: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DataConfig:
+    openfda: OpenFDAConfig
+    drugs: tuple[DrugSpec, ...]
+
+
+def _require_mapping(data: Any, context: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise TypeError(f"Expected mapping for {context}")
+    return data
+
+
+def _require_str(mapping: dict[str, Any], key: str, context: str) -> str:
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing or invalid string '{key}' in {context}")
+    return value.strip()
+
+
+def _require_int(mapping: dict[str, Any], key: str, context: str) -> int:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"Missing or invalid integer '{key}' in {context}")
+    return value
+
+
+def _require_float(mapping: dict[str, Any], key: str, context: str) -> float:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"Missing or invalid number '{key}' in {context}")
+    return float(value)
+
+
+def load_config(path: Path) -> DataConfig:
+    """Load openFDA query settings and drug list from a YAML config file."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    root = _require_mapping(raw, str(path))
+
+    openfda_raw = _require_mapping(root.get("openfda"), "openfda")
+    page_size = _require_int(openfda_raw, "page_size", "openfda")
+    if page_size <= 0 or page_size > 1000:
+        raise ValueError("openfda.page_size must be between 1 and 1000")
+
+    max_skip = _require_int(openfda_raw, "max_skip", "openfda")
+    if max_skip < 0:
+        raise ValueError("openfda.max_skip must be >= 0")
+
+    max_retries = _require_int(openfda_raw, "max_retries", "openfda")
+    if max_retries < 0:
+        raise ValueError("openfda.max_retries must be >= 0")
+
+    openfda = OpenFDAConfig(
+        base_url=_require_str(openfda_raw, "base_url", "openfda"),
+        api_key_env=_require_str(openfda_raw, "api_key_env", "openfda"),
+        env_file=_require_str(openfda_raw, "env_file", "openfda"),
+        product_type_field=_require_str(openfda_raw, "product_type_field", "openfda"),
+        product_type_value=_require_str(openfda_raw, "product_type_value", "openfda"),
+        generic_name_field=_require_str(openfda_raw, "generic_name_field", "openfda"),
+        page_size=page_size,
+        max_skip=max_skip,
+        timeout_seconds=_require_float(openfda_raw, "timeout_seconds", "openfda"),
+        request_delay_seconds=_require_float(
+            openfda_raw, "request_delay_seconds", "openfda"
+        ),
+        max_retries=max_retries,
+        retry_backoff_seconds=_require_float(
+            openfda_raw, "retry_backoff_seconds", "openfda"
+        ),
+        raw_dir=_require_str(openfda_raw, "raw_dir", "openfda"),
+        source_subdir=_require_str(openfda_raw, "source_subdir", "openfda"),
+        manifest_filename=_require_str(openfda_raw, "manifest_filename", "openfda"),
+    )
+
+    drugs_raw = root.get("drugs")
+    if not isinstance(drugs_raw, list) or not drugs_raw:
+        raise ValueError("Expected non-empty list for 'drugs'")
+
+    seen_names: set[str] = set()
+    drugs: list[DrugSpec] = []
+    for idx, item in enumerate(drugs_raw):
+        entry = _require_mapping(item, f"drugs[{idx}]")
+        name = _require_str(entry, "name", f"drugs[{idx}]")
+        if name in seen_names:
+            raise ValueError(f"Duplicate drug name in config: {name}")
+        seen_names.add(name)
+
+        drug_class = _require_str(entry, "class", f"drugs[{idx}]")
+        terms_raw = entry.get("generic_name_terms")
+        if (
+            not isinstance(terms_raw, list)
+            or not terms_raw
+            or not all(isinstance(t, str) and t.strip() for t in terms_raw)
+        ):
+            raise ValueError(
+                f"Expected non-empty string list 'generic_name_terms' in drugs[{idx}]"
+            )
+        terms = tuple(t.strip() for t in terms_raw)
+        drugs.append(
+            DrugSpec(name=name, drug_class=drug_class, generic_name_terms=terms)
+        )
+
+    return DataConfig(openfda=openfda, drugs=tuple(drugs))
+
+
+def load_env_file(path: Path) -> dict[str, str]:
+    """Read key=value pairs from a .env file without modifying os.environ."""
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export ") :].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key:
+            values[key] = value
+    return values

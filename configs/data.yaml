@@ -1,0 +1,180 @@
+openfda:
+  base_url: "https://api.fda.gov/drug/label.json"
+  api_key_env: "OPENFDA_API_KEY"
+  env_file: ".env"
+  # Verified against real openFDA response (2026-12-22):
+  #   openfda.product_type: ["HUMAN PRESCRIPTION DRUG"]
+  #   openfda.generic_name: ["SITAGLIPTIN AND METFORMIN HYDROCHLORIDE"]
+  product_type_field: "openfda.product_type.exact"
+  product_type_value: "HUMAN PRESCRIPTION DRUG"
+  generic_name_field: "openfda.generic_name"
+  page_size: 100
+  max_skip: 25000
+  timeout_seconds: 30
+  request_delay_seconds: 0.25
+  max_retries: 3
+  retry_backoff_seconds: 1.0
+  raw_dir: "data/raw"
+  source_subdir: "openfda"
+  manifest_filename: "manifest.json"
+
+drugs:
+  # Biguanide
+  - name: "metformin"
+    class: "biguanide"
+    generic_name_terms: ["metformin"]
+
+  # Sulfonylureas
+  - name: "glipizide"
+    class: "sulfonylurea"
+    generic_name_terms: ["glipizide"]
+  - name: "glimepiride"
+    class: "sulfonylurea"
+    generic_name_terms: ["glimepiride"]
+  - name: "glyburide"
+    class: "sulfonylurea"
+    generic_name_terms: ["glyburide"]
+
+  # Thiazolidinedione
+  - name: "pioglitazone"
+    class: "thiazolidinedione"
+    generic_name_terms: ["pioglitazone"]
+
+  # DPP-4 inhibitors
+  - name: "sitagliptin"
+    class: "dpp4"
+    generic_name_terms: ["sitagliptin"]
+  - name: "linagliptin"
+    class: "dpp4"
+    generic_name_terms: ["linagliptin"]
+  - name: "saxagliptin"
+    class: "dpp4"
+    generic_name_terms: ["saxagliptin"]
+  - name: "alogliptin"
+    class: "dpp4"
+    generic_name_terms: ["alogliptin"]
+
+  # SGLT2 inhibitors
+  - name: "empagliflozin"
+    class: "sglt2"
+    generic_name_terms: ["empagliflozin"]
+  - name: "dapagliflozin"
+    class: "sglt2"
+    generic_name_terms: ["dapagliflozin"]
+  - name: "canagliflozin"
+    class: "sglt2"
+    generic_name_terms: ["canagliflozin"]
+  - name: "ertugliflozin"
+    class: "sglt2"
+    generic_name_terms: ["ertugliflozin"]
+  - name: "bexagliflozin"
+    class: "sglt2"
+    generic_name_terms: ["bexagliflozin"]
+
+  # GLP-1 receptor agonists
+  - name: "semaglutide"
+    class: "glp1"
+    generic_name_terms: ["semaglutide"]
+  - name: "liraglutide"
+    class: "glp1"
+    generic_name_terms: ["liraglutide"]
+  - name: "dulaglutide"
+    class: "glp1"
+    generic_name_terms: ["dulaglutide"]
+  - name: "exenatide"
+    class: "glp1"
+    generic_name_terms: ["exenatide"]
+  - name: "lixisenatide"
+    class: "glp1"
+    generic_name_terms: ["lixisenatide"]
+
+  # GIP/GLP-1 receptor agonist
+  - name: "tirzepatide"
+    class: "gip_glp1"
+    generic_name_terms: ["tirzepatide"]
+
+  # Meglitinides
+  - name: "repaglinide"
+    class: "meglitinide"
+    generic_name_terms: ["repaglinide"]
+  - name: "nateglinide"
+    class: "meglitinide"
+    generic_name_terms: ["nateglinide"]
+
+  # Alpha-glucosidase inhibitor
+  - name: "acarbose"
+    class: "alpha_glucosidase"
+    generic_name_terms: ["acarbose"]
+
+  # Insulins (prescription-only; note U-100 OTC human regular/NPH insulins are excluded by product_type filter)
+  - name: "insulin_glargine"
+    class: "insulin"
+    generic_name_terms: ["insulin", "glargine"]
+  - name: "insulin_degludec"
+    class: "insulin"
+    generic_name_terms: ["insulin", "degludec"]
+  - name: "insulin_detemir"
+    class: "insulin"
+    generic_name_terms: ["insulin", "detemir"]
+  - name: "insulin_lispro"
+    class: "insulin"
+    generic_name_terms: ["insulin", "lispro"]
+  - name: "insulin_aspart"
+    class: "insulin"
+    generic_name_terms: ["insulin", "aspart"]
+  - name: "insulin_glulisine"
+    class: "insulin"
+    generic_name_terms: ["insulin", "glulisine"]
+  - name: "insulin_human"
+    class: "insulin"
+    generic_name_terms: ["insulin", "human"]
+
+  # Common combinations
+  - name: "sitagliptin_metformin"
+    class: "combination"
+    generic_name_terms: ["sitagliptin", "metformin"]
+  - name: "empagliflozin_metformin"
+    class: "combination"
+    generic_name_terms: ["empagliflozin", "metformin"]
+  - name: "dapagliflozin_metformin"
+    class: "combination"
+    generic_name_terms: ["dapagliflozin", "metformin"]
+  - name: "canagliflozin_metformin"
+    class: "combination"
+    generic_name_terms: ["canagliflozin", "metformin"]
+  - name: "linagliptin_metformin"
+    class: "combination"
+    generic_name_terms: ["linagliptin", "metformin"]
+  - name: "saxagliptin_metformin"
+    class: "combination"
+    generic_name_terms: ["saxagliptin", "metformin"]
+  - name: "alogliptin_metformin"
+    class: "combination"
+    generic_name_terms: ["alogliptin", "metformin"]
+  - name: "glipizide_metformin"
+    class: "combination"
+    generic_name_terms: ["glipizide", "metformin"]
+  - name: "glyburide_metformin"
+    class: "combination"
+    generic_name_terms: ["glyburide", "metformin"]
+  - name: "pioglitazone_metformin"
+    class: "combination"
+    generic_name_terms: ["pioglitazone", "metformin"]
+  - name: "pioglitazone_glimepiride"
+    class: "combination"
+    generic_name_terms: ["pioglitazone", "glimepiride"]
+  - name: "empagliflozin_linagliptin"
+    class: "combination"
+    generic_name_terms: ["empagliflozin", "linagliptin"]
+  - name: "dapagliflozin_saxagliptin"
+    class: "combination"
+    generic_name_terms: ["dapagliflozin", "saxagliptin"]
+  - name: "empagliflozin_linagliptin_metformin"
+    class: "combination"
+    generic_name_terms: ["empagliflozin", "linagliptin", "metformin"]
+  - name: "insulin_glargine_lixisenatide"
+    class: "combination"
+    generic_name_terms: ["insulin", "glargine", "lixisenatide"]
+  - name: "insulin_degludec_liraglutide"
+    class: "combination"
+    generic_name_terms: ["insulin", "degludec", "liraglutide"]
