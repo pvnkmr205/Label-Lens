@@ -27,6 +27,14 @@ class OpenFDAConfig:
 
 
 @dataclass(frozen=True)
+class ParseConfig:
+    run_dir: str
+    output_path: str
+    metadata_glob: str
+    sections: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class DrugSpec:
     name: str
     drug_class: str
@@ -37,6 +45,7 @@ class DrugSpec:
 class DataConfig:
     openfda: OpenFDAConfig
     drugs: tuple[DrugSpec, ...]
+    parse: ParseConfig | None = None
 
 
 def _require_mapping(data: Any, context: str) -> dict[str, Any]:
@@ -134,7 +143,24 @@ def load_config(path: Path) -> DataConfig:
             DrugSpec(name=name, drug_class=drug_class, generic_name_terms=terms)
         )
 
-    return DataConfig(openfda=openfda, drugs=tuple(drugs))
+    parse_config: ParseConfig | None = None
+    if "parse" in root:
+        parse_raw = _require_mapping(root.get("parse"), "parse")
+        sections_raw = parse_raw.get("sections")
+        if (
+            not isinstance(sections_raw, list)
+            or not sections_raw
+            or not all(isinstance(s, str) and s.strip() for s in sections_raw)
+        ):
+            raise ValueError("Expected non-empty string list 'sections' in parse")
+        parse_config = ParseConfig(
+            run_dir=_require_str(parse_raw, "run_dir", "parse"),
+            output_path=_require_str(parse_raw, "output_path", "parse"),
+            metadata_glob=_require_str(parse_raw, "metadata_glob", "parse"),
+            sections=tuple(s.strip() for s in sections_raw),
+        )
+
+    return DataConfig(openfda=openfda, drugs=tuple(drugs), parse=parse_config)
 
 
 def load_env_file(path: Path) -> dict[str, str]:

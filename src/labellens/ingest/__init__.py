@@ -1,4 +1,10 @@
-from labellens.ingest.config import DataConfig, DrugSpec, OpenFDAConfig, load_config
+from labellens.ingest.config import (
+    DataConfig,
+    DrugSpec,
+    OpenFDAConfig,
+    ParseConfig,
+    load_config,
+)
 from labellens.ingest.openfda import (
     DrugIngestResult,
     HttpClient,
@@ -21,6 +27,7 @@ __all__ = [
     "IngestReport",
     "OpenFDAConfig",
     "PageMetadata",
+    "ParseConfig",
     "build_request_url",
     "build_search_query",
     "fetch_drug_pages",

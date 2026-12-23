@@ -1,8 +1,8 @@
 # LabelLens progress
 
 Current checkpoint: cp1 (Data)
-Next task: parse names and sections from raw openFDA labels in data/raw/openfda/20261222T081428Z
-Last updated: 2026-12-22
+Next task: validate labels, keep the latest label per drug, and record what was dropped
+Last updated: 2026-12-23
 
 ## Checkpoints
 Tick a box only when everything under "done when" is true, then run:
@@ -20,13 +20,21 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Current tasks (cp1)
 - [x] Pull raw labels into data/raw, with query and fetch time
-- [ ] Parse names and sections
+- [x] Parse names and sections
 - [ ] Validate, keep the latest label per drug, record what was dropped
 - [ ] Write the data-quality note
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Parsed raw openFDA run `data/raw/openfda/20261222T081428Z` into
+  `data/processed/labels.jsonl` (gitignored). Added `pydantic` dependency, `parse`
+  section in `configs/data.yaml`, `src/labellens/ingest/parse.py`, offline tests in
+  `tests/test_parse.py`, and `make parse`. Result: 1098 raw records across 51 pages ->
+  912 unique labels (186 repeat IDs skipped), 0 parse failures; 50 distinct
+  active-ingredient sets (41 with NDA/BLA), or 48 excluding `WATER` diluent on 4
+  bundled insulin labels (39 with NDA/BLA; 9 ANDA-only). Next: cp1, validate, keep the
+  latest label per drug, and record what was dropped.
 - 2026-12-22: Pulled raw prescription type 2 diabetes drug labels from openFDA into
   `data/raw/openfda/20261222T081428Z` (46 queries across all requested classes and common
   combinations; 1098 total un-deduplicated records, 0 drugs with no results, 0 failures).

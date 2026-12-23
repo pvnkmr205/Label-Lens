@@ -5,6 +5,7 @@
 
 # data and model cache
 data/raw/
+data/processed/
 .cache/
 
 # Python
