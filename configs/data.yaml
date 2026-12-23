@@ -44,6 +44,54 @@ validate:
     - "BLA"
   inactive_ingredients:
     - "WATER"
+  # Repackagers and unit-dose/private-label repackaging distributors identified
+  # from data/processed/labels.jsonl (matched case- and punctuation-insensitively).
+  repackagers:
+    - "A-S Medication Solutions"
+    - "Advanced Rx of Tennessee, LLC"
+    - "American Health Packaging"
+    - "Aphena Pharma Solutions - Tennessee, LLC"
+    - "AvKARE"
+    - "AvPAK"
+    - "Bryant Ranch Prepack"
+    - "Calvin Scott & Co., Inc."
+    - "Cardinal Health 107, LLC"
+    - "Coupler LLC"
+    - "Direct Rx"
+    - "Florida Pharmaceutical Products, LLC"
+    - "Golden State Medical Supply, Inc."
+    - "GSMS, Incorporated"
+    - "Legacy Pharmaceutical Packaging, LLC"
+    - "Major Pharmaceuticals"
+    - "NCS HealthCare of KY, Inc dba Vangard Labs"
+    - "NCS HealthCare of KY, LLC dba Vangard Labs"
+    - "Northwind Health Company, LLC"
+    - "NuCare Pharmaceuticals, Inc."
+    - "NuCare Pharmaceuticcals,Inc." # typo variant in openFDA data
+    - "PD-Rx Pharmaceuticals, Inc."
+    - "Precision Dose, Inc."
+    - "Preferred Pharmaceutical Inc." # singular variant in openFDA data
+    - "Preferred Pharmaceuticals Inc."
+    - "Proficient Rx LP"
+    - "QPharma, Inc."
+    - "Quallent Pharmaceuticals Health LLC"
+    - "RedPharm Drug, Inc."
+    - "Redpharm Drug"
+    - "REMEDYREPACK INC."
+    - "St. Mary's Medical Park Pharmacy"
+    - "Unit Dose Solutions, Inc."
+  # Optional per-drug preferred brands (among eligible labels only).
+  # Outranks NDA/BLA, non-repackager, effective date, and label id tie-break.
+  preferred_brands:
+    "INSULIN ASPART":
+      brands:
+        - "NovoLog"
+      exclude_terms:
+        - "Mix"
+    "METFORMIN":
+      brands:
+        - "Glucophage"
+      exclude_terms: []
   # Verified against real openFDA substance_name values.
   salt_suffixes:
     - "2,3-BUTANEDIOL MONOHYDRATE"

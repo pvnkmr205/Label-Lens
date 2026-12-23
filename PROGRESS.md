@@ -27,6 +27,16 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Improved label ranking per drug in `configs/data.yaml` and
+  `src/labellens/ingest/validate.py`: added 33 repackager entries (28 entities plus
+  spelling/punctuation variants found in `labels.jsonl`), ranked eligible labels by
+  preferred brand -> NDA/BLA -> non-repackager -> latest `effective_time` -> label `id`,
+  and added preferred brands (`INSULIN ASPART`: `NovoLog` excluding `Mix`;
+  `METFORMIN`: `Glucophage`). Reran `make validate` (50 kept, 869 dropped; 13 drugs
+  changed; 2 still from repackager `A-S Medication Solutions`: `INSULIN DETEMIR` and
+  `SEMAGLUTIDE`; `METFORMIN: Glucophage` not found). Added offline tests in
+  `tests/test_validate.py`; `make test` passes (29 passed, ruff clean). Next: cp1,
+  write the data-quality note.
 - 2026-12-23: Added `miglitol` and `pramlintide` to `configs/data.yaml`, reran ingest
   (`data/raw/openfda/20261223T083517Z`, 1105 raw records across 48 queries, 0 no-results,
   0 failures) and parse (919 unique labels, 0 parse failures). Added `validate:` rules in

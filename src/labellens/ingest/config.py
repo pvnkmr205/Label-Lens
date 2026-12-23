@@ -35,6 +35,12 @@ class ParseConfig:
 
 
 @dataclass(frozen=True)
+class PreferredBrandRule:
+    brands: tuple[str, ...]
+    exclude_terms: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ValidateConfig:
     input_path: str
     output_path: str
@@ -45,6 +51,8 @@ class ValidateConfig:
     preferred_application_prefixes: tuple[str, ...]
     inactive_ingredients: tuple[str, ...]
     salt_suffixes: tuple[str, ...]
+    repackagers: tuple[str, ...] = ()
+    preferred_brands: dict[str, PreferredBrandRule] | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +197,44 @@ def load_config(path: Path) -> DataConfig:
                 raise ValueError(f"All items in 'validate.{key}' must be non-empty str")
             return tuple(x.strip() for x in items)
 
+        repackagers: tuple[str, ...] = ()
+        if "repackagers" in val_raw:
+            repackagers = _str_list("repackagers", allow_empty=True)
+
+        preferred_brands: dict[str, PreferredBrandRule] = {}
+        if "preferred_brands" in val_raw and val_raw["preferred_brands"] is not None:
+            pb_raw = _require_mapping(
+                val_raw["preferred_brands"], "validate.preferred_brands"
+            )
+            for drug_key_raw, rule_raw in pb_raw.items():
+                if not isinstance(drug_key_raw, str) or not drug_key_raw.strip():
+                    raise ValueError(
+                        "Keys in 'validate.preferred_brands' must be non-empty str"
+                    )
+                rule_map = _require_mapping(
+                    rule_raw, f"validate.preferred_brands.{drug_key_raw}"
+                )
+                brands_raw = rule_map.get("brands")
+                if (
+                    not isinstance(brands_raw, list)
+                    or not brands_raw
+                    or not all(isinstance(x, str) and x.strip() for x in brands_raw)
+                ):
+                    raise ValueError(
+                        f"Expected non-empty string list 'brands' for {drug_key_raw}"
+                    )
+                exclude_raw = rule_map.get("exclude_terms", [])
+                if not isinstance(exclude_raw, list) or not all(
+                    isinstance(x, str) and x.strip() for x in exclude_raw
+                ):
+                    raise ValueError(
+                        f"Expected string list 'exclude_terms' for {drug_key_raw}"
+                    )
+                preferred_brands[drug_key_raw.strip().upper()] = PreferredBrandRule(
+                    brands=tuple(x.strip() for x in brands_raw),
+                    exclude_terms=tuple(x.strip() for x in exclude_raw),
+                )
+
         validate_config = ValidateConfig(
             input_path=_require_str(val_raw, "input_path", "validate"),
             output_path=_require_str(val_raw, "output_path", "validate"),
@@ -199,6 +245,8 @@ def load_config(path: Path) -> DataConfig:
             preferred_application_prefixes=_str_list("preferred_application_prefixes"),
             inactive_ingredients=_str_list("inactive_ingredients", allow_empty=True),
             salt_suffixes=_str_list("salt_suffixes", allow_empty=True),
+            repackagers=repackagers,
+            preferred_brands=preferred_brands,
         )
 
     return DataConfig(

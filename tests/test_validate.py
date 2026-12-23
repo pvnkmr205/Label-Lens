@@ -4,11 +4,14 @@ import csv
 from pathlib import Path
 
 from labellens.ingest import ValidateConfig, load_config
+from labellens.ingest.config import PreferredBrandRule
 from labellens.ingest.parse import LabelRecord
 from labellens.ingest.validate import (
     drug_key,
     eligibility_failure_reason,
     has_preferred_application,
+    is_repackager,
+    matches_preferred_brand,
     validate_file,
     validate_records,
 )
@@ -134,7 +137,7 @@ def test_prefers_nda_bla_over_newer_anda():
         indications=["Improves glycemic control."],
     )
 
-    kept, dropped, no_eligible = validate_records([newer_anda, older_nda], cfg)
+    kept, dropped, no_eligible, _ = validate_records([newer_anda, older_nda], cfg)
     assert [r.id for r in kept] == ["b-nda"]
     assert no_eligible == []
     assert len(dropped) == 1
@@ -166,13 +169,159 @@ def test_prefers_latest_effective_date_then_id_tie_break():
         indications=["Improve glycemic control."],
     )
 
-    kept, dropped, _ = validate_records([older, newer_z, newer_b], cfg)
+    kept, dropped, _, _ = validate_records([older, newer_z, newer_b], cfg)
     assert [r.id for r in kept] == ["b-newer"]
     reasons = {row.id: row.reason for row in dropped}
     assert reasons == {
         "a-older": "duplicate_older_effective_date",
         "z-newer": "duplicate_tie_break_id",
     }
+
+
+def test_prefers_non_repackager_but_keeps_repackager_if_only_eligible():
+    cfg = ValidateConfig(
+        input_path="labels.jsonl",
+        output_path="corpus.jsonl",
+        dropped_path="dropped.csv",
+        required_section="indications_and_usage",
+        required_phrase="glycemic control",
+        case_sensitive=False,
+        preferred_application_prefixes=("NDA", "BLA"),
+        inactive_ingredients=("WATER",),
+        salt_suffixes=("HYDROCHLORIDE",),
+        repackagers=("A-S Medication Solutions", "NuCare Pharmaceuticals, Inc."),
+        preferred_brands={},
+    )
+    assert is_repackager(["A-S Medication Solutions"], cfg.repackagers)
+    assert is_repackager(["NuCare Pharmaceuticals,Inc."], cfg.repackagers)
+    assert not is_repackager(["Eli Lilly and Company"], cfg.repackagers)
+
+    newer_repack = _label(
+        "r1",
+        substances=["EMPAGLIFLOZIN"],
+        apps=["NDA204629"],
+        effective_time="20261201",
+        manufacturer="A-S Medication Solutions",
+        indications=["Improve glycemic control."],
+    )
+    older_sponsor = _label(
+        "s1",
+        substances=["EMPAGLIFLOZIN"],
+        apps=["NDA204629"],
+        effective_time="20250101",
+        manufacturer="Boehringer Ingelheim Pharmaceuticals, Inc.",
+        indications=["Improve glycemic control."],
+    )
+    only_repack = _label(
+        "m1",
+        substances=["MIGLITOL"],
+        apps=["ANDA203965"],
+        effective_time="20220401",
+        manufacturer="A-S Medication Solutions",
+        indications=["Improve glycemic control."],
+    )
+
+    kept, dropped, no_eligible, _ = validate_records(
+        [newer_repack, older_sponsor, only_repack], cfg
+    )
+    assert [r.id for r in kept] == ["s1", "m1"]
+    assert no_eligible == []
+    assert [(d.id, d.reason) for d in dropped] == [("r1", "duplicate_repackager")]
+
+
+def test_preferred_brand_outranks_other_rules_among_eligible_only():
+    cfg = ValidateConfig(
+        input_path="labels.jsonl",
+        output_path="corpus.jsonl",
+        dropped_path="dropped.csv",
+        required_section="indications_and_usage",
+        required_phrase="glycemic control",
+        case_sensitive=False,
+        preferred_application_prefixes=("NDA", "BLA"),
+        inactive_ingredients=("WATER",),
+        salt_suffixes=("HYDROCHLORIDE",),
+        repackagers=("A-S Medication Solutions",),
+        preferred_brands={
+            "INSULIN ASPART": PreferredBrandRule(
+                brands=("NovoLog",), exclude_terms=("Mix",)
+            ),
+            "METFORMIN": PreferredBrandRule(brands=("Glucophage",)),
+        },
+    )
+    rule = cfg.preferred_brands["INSULIN ASPART"]
+    assert matches_preferred_brand(["NOVOLOG"], rule)
+    assert matches_preferred_brand(["Insulin Diluting Medium", "NOVOLOG"], rule)
+    assert not matches_preferred_brand(["NovoLog Mix 70/30"], rule)
+
+    novolog_mix = _label(
+        "mix",
+        substances=["INSULIN ASPART"],
+        brands=["NovoLog Mix 70/30"],
+        apps=["BLA021172"],
+        effective_time="20261204",
+        manufacturer="Novo Nordisk",
+        indications=["Improve glycemic control."],
+    )
+    novolog_repack = _label(
+        "nl-repack",
+        substances=["INSULIN ASPART"],
+        brands=["NOVOLOG"],
+        apps=["BLA020986"],
+        effective_time="20261124",
+        manufacturer="A-S Medication Solutions",
+        indications=["Improve glycemic control."],
+    )
+    novolog_sponsor = _label(
+        "nl-sponsor",
+        substances=["INSULIN ASPART"],
+        brands=["NOVOLOG"],
+        apps=["BLA020986"],
+        effective_time="20230228",
+        manufacturer="Novo Nordisk",
+        indications=["Improve glycemic control."],
+    )
+    # Ineligible preferred brand must not win.
+    glucophage_ineligible = _label(
+        "gp-bad",
+        substances=["METFORMIN"],
+        brands=["Glucophage"],
+        apps=["NDA020357"],
+        indications=["No qualifying phrase."],
+    )
+    metformin_ok = _label(
+        "met-ok",
+        substances=["METFORMIN"],
+        brands=["Glumetza"],
+        apps=["NDA021748"],
+        indications=["Improve glycemic control."],
+    )
+
+    kept, dropped, _, not_found = validate_records(
+        [
+            novolog_mix,
+            novolog_repack,
+            novolog_sponsor,
+            glucophage_ineligible,
+            metformin_ok,
+        ],
+        cfg,
+    )
+    assert [r.id for r in kept] == ["nl-sponsor", "met-ok"]
+    assert not_found == ["METFORMIN: Glucophage"]
+    reasons = {d.id: d.reason for d in dropped}
+    assert reasons["mix"] == "duplicate_not_preferred_brand"
+    assert reasons["nl-repack"] == "duplicate_repackager"
+    assert reasons["gp-bad"] == "missing_glycemic_control"
+
+
+def test_repo_config_has_repackagers_and_preferred_brands():
+    cfg = load_config(Path("configs/data.yaml"))
+    assert cfg.validate is not None
+    assert len(cfg.validate.repackagers) >= 20
+    assert cfg.validate.preferred_brands is not None
+    assert "INSULIN ASPART" in cfg.validate.preferred_brands
+    assert "Mix" in cfg.validate.preferred_brands["INSULIN ASPART"].exclude_terms
+    assert "METFORMIN" in cfg.validate.preferred_brands
 
 
 def test_no_eligible_label_and_water_only_and_output_files(tmp_path: Path):

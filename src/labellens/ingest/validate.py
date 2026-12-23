@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from functools import cmp_to_key
 from pathlib import Path
 
-from labellens.ingest.config import ValidateConfig, load_config
+from labellens.ingest.config import PreferredBrandRule, ValidateConfig, load_config
 from labellens.ingest.parse import LabelRecord
 
 _WHITESPACE_RE = re.compile(r"\s+")
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,8 @@ class ValidateSummary:
     drugs_without_eligible_label: list[str]
     drop_counts_by_reason: dict[str, int]
     kept_rows: list[dict[str, str]]
+    repackager_kept_rows: list[dict[str, str]]
+    preferred_brands_not_found: list[str]
 
 
 def normalize_ingredient(name: str, salt_suffixes: Sequence[str]) -> str:
@@ -110,16 +113,65 @@ def eligibility_failure_reason(
     return None
 
 
+def normalize_manufacturer(name: str) -> str:
+    """Normalize manufacturer name for case- and punctuation-insensitive matching."""
+    return _NON_ALNUM_RE.sub(" ", name.lower()).strip()
+
+
+def is_repackager(manufacturers: Sequence[str], repackagers: Sequence[str]) -> bool:
+    """Return True if all listed manufacturers are in the repackager list."""
+    if not manufacturers or not repackagers:
+        return False
+    repackager_keys = {
+        normalize_manufacturer(item) for item in repackagers if item.strip()
+    }
+    return all(normalize_manufacturer(m) in repackager_keys for m in manufacturers)
+
+
+def matches_preferred_brand(
+    brand_names: Sequence[str], rule: PreferredBrandRule | None
+) -> bool:
+    """Return True when a brand matches the rule and has no excluded terms."""
+    if rule is None or not brand_names:
+        return False
+    brands_lower = tuple(b.lower() for b in rule.brands)
+    exclude_lower = tuple(e.lower() for e in rule.exclude_terms)
+    for name in brand_names:
+        name_lower = name.lower()
+        if any(ex in name_lower for ex in exclude_lower):
+            return False
+    return any(term in name.lower() for name in brand_names for term in brands_lower)
+
+
 def _date_sort_key(effective_time: str | None) -> str:
     return (effective_time or "").strip()
 
 
-def _compare_candidates(a: LabelRecord, b: LabelRecord, prefixes: Sequence[str]) -> int:
+def _compare_candidates(
+    a: LabelRecord,
+    b: LabelRecord,
+    config: ValidateConfig,
+    brand_rule: PreferredBrandRule | None,
+) -> int:
     """Compare two eligible labels; negative means `a` wins over `b`."""
-    a_pref = has_preferred_application(a.application_numbers, prefixes)
-    b_pref = has_preferred_application(b.application_numbers, prefixes)
+    a_brand = matches_preferred_brand(a.brand_names, brand_rule)
+    b_brand = matches_preferred_brand(b.brand_names, brand_rule)
+    if a_brand != b_brand:
+        return -1 if a_brand else 1
+
+    a_pref = has_preferred_application(
+        a.application_numbers, config.preferred_application_prefixes
+    )
+    b_pref = has_preferred_application(
+        b.application_numbers, config.preferred_application_prefixes
+    )
     if a_pref != b_pref:
         return -1 if a_pref else 1
+
+    a_repack = is_repackager(a.manufacturers, config.repackagers)
+    b_repack = is_repackager(b.manufacturers, config.repackagers)
+    if a_repack != b_repack:
+        return 1 if a_repack else -1
 
     a_date = _date_sort_key(a.effective_time)
     b_date = _date_sort_key(b.effective_time)
@@ -137,12 +189,30 @@ def _compare_candidates(a: LabelRecord, b: LabelRecord, prefixes: Sequence[str])
 
 
 def _duplicate_drop_reason(
-    winner: LabelRecord, loser: LabelRecord, prefixes: Sequence[str]
+    winner: LabelRecord,
+    loser: LabelRecord,
+    config: ValidateConfig,
+    brand_rule: PreferredBrandRule | None,
 ) -> str:
-    win_pref = has_preferred_application(winner.application_numbers, prefixes)
-    lose_pref = has_preferred_application(loser.application_numbers, prefixes)
+    win_brand = matches_preferred_brand(winner.brand_names, brand_rule)
+    lose_brand = matches_preferred_brand(loser.brand_names, brand_rule)
+    if win_brand and not lose_brand:
+        return "duplicate_not_preferred_brand"
+
+    win_pref = has_preferred_application(
+        winner.application_numbers, config.preferred_application_prefixes
+    )
+    lose_pref = has_preferred_application(
+        loser.application_numbers, config.preferred_application_prefixes
+    )
     if win_pref and not lose_pref:
         return "duplicate_non_preferred_application"
+
+    win_repack = is_repackager(winner.manufacturers, config.repackagers)
+    lose_repack = is_repackager(loser.manufacturers, config.repackagers)
+    if not win_repack and lose_repack:
+        return "duplicate_repackager"
+
     if _date_sort_key(winner.effective_time) > _date_sort_key(loser.effective_time):
         return "duplicate_older_effective_date"
     return "duplicate_tie_break_id"
@@ -150,7 +220,7 @@ def _duplicate_drop_reason(
 
 def validate_records(
     records: Sequence[LabelRecord], config: ValidateConfig
-) -> tuple[list[LabelRecord], list[DroppedRow], list[str]]:
+) -> tuple[list[LabelRecord], list[DroppedRow], list[str], list[str]]:
     """Filter eligible labels and keep the single best label per drug."""
     by_drug: dict[frozenset[str], list[LabelRecord]] = defaultdict(list)
     dropped: list[DroppedRow] = []
@@ -175,12 +245,14 @@ def validate_records(
 
     kept: list[LabelRecord] = []
     drugs_without_eligible: list[str] = []
-    comparator = cmp_to_key(
-        lambda a, b: _compare_candidates(a, b, config.preferred_application_prefixes)
-    )
+    preferred_brands_not_found: list[str] = []
+    brand_rules = config.preferred_brands or {}
+    seen_drug_names: set[str] = set()
 
     for active_set in sorted(by_drug, key=format_drug_name):
         drug_name = format_drug_name(active_set)
+        seen_drug_names.add(drug_name.upper())
+        brand_rule = brand_rules.get(drug_name.upper())
         eligible: list[LabelRecord] = []
         for record in by_drug[active_set]:
             reason = eligibility_failure_reason(record, config)
@@ -198,8 +270,22 @@ def validate_records(
 
         if not eligible:
             drugs_without_eligible.append(drug_name)
+            if brand_rule is not None:
+                preferred_brands_not_found.append(
+                    f"{drug_name}: {', '.join(brand_rule.brands)}"
+                )
             continue
 
+        if brand_rule is not None and not any(
+            matches_preferred_brand(r.brand_names, brand_rule) for r in eligible
+        ):
+            preferred_brands_not_found.append(
+                f"{drug_name}: {', '.join(brand_rule.brands)}"
+            )
+
+        comparator = cmp_to_key(
+            lambda a, b, br=brand_rule: _compare_candidates(a, b, config, br)
+        )
         ordered = sorted(eligible, key=comparator)
         winner = ordered[0]
         kept.append(winner)
@@ -209,13 +295,17 @@ def validate_records(
                     id=loser.id,
                     brand="; ".join(loser.brand_names),
                     drug=drug_name,
-                    reason=_duplicate_drop_reason(
-                        winner, loser, config.preferred_application_prefixes
-                    ),
+                    reason=_duplicate_drop_reason(winner, loser, config, brand_rule),
                 )
             )
 
-    return kept, dropped, drugs_without_eligible
+    for configured_drug, brand_rule in sorted(brand_rules.items()):
+        if configured_drug.upper() not in seen_drug_names:
+            preferred_brands_not_found.append(
+                f"{configured_drug}: {', '.join(brand_rule.brands)}"
+            )
+
+    return kept, dropped, drugs_without_eligible, preferred_brands_not_found
 
 
 def read_labels_jsonl(path: Path) -> list[LabelRecord]:
@@ -267,28 +357,30 @@ def validate_file(
     )
 
     records = read_labels_jsonl(input_path)
-    kept, dropped, no_eligible = validate_records(records, config)
+    kept, dropped, no_eligible, preferred_not_found = validate_records(records, config)
     write_corpus_jsonl(kept, output_path)
     write_dropped_csv(dropped, dropped_path)
 
     drop_counts = dict(sorted(Counter(row.reason for row in dropped).items()))
     kept_rows: list[dict[str, str]] = []
+    repackager_kept_rows: list[dict[str, str]] = []
     for record in kept:
         active = drug_key(
             record.substance_names,
             salt_suffixes=config.salt_suffixes,
             inactive_ingredients=config.inactive_ingredients,
         )
-        kept_rows.append(
-            {
-                "drug": format_drug_name(active),
-                "brand": "; ".join(record.brand_names),
-                "manufacturer": "; ".join(record.manufacturers),
-                "application_number": "; ".join(record.application_numbers),
-                "effective_time": record.effective_time or "",
-                "id": record.id,
-            }
-        )
+        row_info = {
+            "drug": format_drug_name(active),
+            "brand": "; ".join(record.brand_names),
+            "manufacturer": "; ".join(record.manufacturers),
+            "application_number": "; ".join(record.application_numbers),
+            "effective_time": record.effective_time or "",
+            "id": record.id,
+        }
+        kept_rows.append(row_info)
+        if is_repackager(record.manufacturers, config.repackagers):
+            repackager_kept_rows.append(row_info)
 
     distinct_drugs_seen = len(kept) + len(no_eligible)
     summary = ValidateSummary(
@@ -302,6 +394,8 @@ def validate_file(
         drugs_without_eligible_label=no_eligible,
         drop_counts_by_reason=drop_counts,
         kept_rows=kept_rows,
+        repackager_kept_rows=repackager_kept_rows,
+        preferred_brands_not_found=preferred_not_found,
     )
     return kept, summary
 
@@ -337,6 +431,18 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"\nDrugs with no eligible label ({len(summary.drugs_without_eligible_label)}):"
         f" {summary.drugs_without_eligible_label}"
+    )
+    print(
+        f"\nKept labels still from a repackager ({len(summary.repackager_kept_rows)}):"
+    )
+    for row in summary.repackager_kept_rows:
+        print(
+            f"  {row['drug']} | {row['brand']} | {row['manufacturer']} | "
+            f"{row['application_number']} | {row['effective_time']}"
+        )
+    print(
+        f"\nPreferred brands not found ({len(summary.preferred_brands_not_found)}):"
+        f" {summary.preferred_brands_not_found}"
     )
     print("\nDrop counts by reason:")
     for reason, count in summary.drop_counts_by_reason.items():
