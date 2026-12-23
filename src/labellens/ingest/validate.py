@@ -39,6 +39,7 @@ class ValidateSummary:
     kept_rows: list[dict[str, str]]
     repackager_kept_rows: list[dict[str, str]]
     preferred_brands_not_found: list[str]
+    pinned_set_ids_not_found: list[str]
 
 
 def normalize_ingredient(name: str, salt_suffixes: Sequence[str]) -> str:
@@ -152,8 +153,15 @@ def _compare_candidates(
     b: LabelRecord,
     config: ValidateConfig,
     brand_rule: PreferredBrandRule | None,
+    pinned_set_id: str | None,
 ) -> int:
     """Compare two eligible labels; negative means `a` wins over `b`."""
+    if pinned_set_id is not None:
+        a_pin = a.set_id == pinned_set_id
+        b_pin = b.set_id == pinned_set_id
+        if a_pin != b_pin:
+            return -1 if a_pin else 1
+
     a_brand = matches_preferred_brand(a.brand_names, brand_rule)
     b_brand = matches_preferred_brand(b.brand_names, brand_rule)
     if a_brand != b_brand:
@@ -193,7 +201,15 @@ def _duplicate_drop_reason(
     loser: LabelRecord,
     config: ValidateConfig,
     brand_rule: PreferredBrandRule | None,
+    pinned_set_id: str | None,
 ) -> str:
+    if (
+        pinned_set_id is not None
+        and winner.set_id == pinned_set_id
+        and loser.set_id != pinned_set_id
+    ):
+        return "duplicate_not_pinned_set_id"
+
     win_brand = matches_preferred_brand(winner.brand_names, brand_rule)
     lose_brand = matches_preferred_brand(loser.brand_names, brand_rule)
     if win_brand and not lose_brand:
@@ -246,13 +262,16 @@ def validate_records(
     kept: list[LabelRecord] = []
     drugs_without_eligible: list[str] = []
     preferred_brands_not_found: list[str] = []
+    pinned_set_ids_not_found: list[str] = []
     brand_rules = config.preferred_brands or {}
+    pinned_map = config.pinned_set_ids or {}
     seen_drug_names: set[str] = set()
 
     for active_set in sorted(by_drug, key=format_drug_name):
         drug_name = format_drug_name(active_set)
         seen_drug_names.add(drug_name.upper())
         brand_rule = brand_rules.get(drug_name.upper())
+        pinned_set_id = pinned_map.get(drug_name.upper())
         eligible: list[LabelRecord] = []
         for record in by_drug[active_set]:
             reason = eligibility_failure_reason(record, config)
@@ -274,7 +293,14 @@ def validate_records(
                 preferred_brands_not_found.append(
                     f"{drug_name}: {', '.join(brand_rule.brands)}"
                 )
+            if pinned_set_id is not None:
+                pinned_set_ids_not_found.append(f"{drug_name}: {pinned_set_id}")
             continue
+
+        if pinned_set_id is not None and not any(
+            r.set_id == pinned_set_id for r in eligible
+        ):
+            pinned_set_ids_not_found.append(f"{drug_name}: {pinned_set_id}")
 
         if brand_rule is not None and not any(
             matches_preferred_brand(r.brand_names, brand_rule) for r in eligible
@@ -284,7 +310,9 @@ def validate_records(
             )
 
         comparator = cmp_to_key(
-            lambda a, b, br=brand_rule: _compare_candidates(a, b, config, br)
+            lambda a, b, br=brand_rule, pin=pinned_set_id: _compare_candidates(
+                a, b, config, br, pin
+            )
         )
         ordered = sorted(eligible, key=comparator)
         winner = ordered[0]
@@ -295,7 +323,9 @@ def validate_records(
                     id=loser.id,
                     brand="; ".join(loser.brand_names),
                     drug=drug_name,
-                    reason=_duplicate_drop_reason(winner, loser, config, brand_rule),
+                    reason=_duplicate_drop_reason(
+                        winner, loser, config, brand_rule, pinned_set_id
+                    ),
                 )
             )
 
@@ -305,7 +335,17 @@ def validate_records(
                 f"{configured_drug}: {', '.join(brand_rule.brands)}"
             )
 
-    return kept, dropped, drugs_without_eligible, preferred_brands_not_found
+    for configured_drug, set_id in sorted(pinned_map.items()):
+        if configured_drug.upper() not in seen_drug_names:
+            pinned_set_ids_not_found.append(f"{configured_drug}: {set_id}")
+
+    return (
+        kept,
+        dropped,
+        drugs_without_eligible,
+        preferred_brands_not_found,
+        pinned_set_ids_not_found,
+    )
 
 
 def read_labels_jsonl(path: Path) -> list[LabelRecord]:
@@ -357,7 +397,13 @@ def validate_file(
     )
 
     records = read_labels_jsonl(input_path)
-    kept, dropped, no_eligible, preferred_not_found = validate_records(records, config)
+    (
+        kept,
+        dropped,
+        no_eligible,
+        preferred_not_found,
+        pinned_not_found,
+    ) = validate_records(records, config)
     write_corpus_jsonl(kept, output_path)
     write_dropped_csv(dropped, dropped_path)
 
@@ -396,6 +442,7 @@ def validate_file(
         kept_rows=kept_rows,
         repackager_kept_rows=repackager_kept_rows,
         preferred_brands_not_found=preferred_not_found,
+        pinned_set_ids_not_found=pinned_not_found,
     )
     return kept, summary
 
@@ -443,6 +490,10 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"\nPreferred brands not found ({len(summary.preferred_brands_not_found)}):"
         f" {summary.preferred_brands_not_found}"
+    )
+    print(
+        f"\nPinned set_ids not found ({len(summary.pinned_set_ids_not_found)}):"
+        f" {summary.pinned_set_ids_not_found}"
     )
     print("\nDrop counts by reason:")
     for reason, count in summary.drop_counts_by_reason.items():

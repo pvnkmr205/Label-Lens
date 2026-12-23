@@ -27,6 +27,15 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Added preferred brand `INSULIN LISPRO`: `Humalog` (excluding `Mix`) and
+  optional `pinned_set_ids` support (outranks all other rules among eligible labels
+  only; left empty `{}` pending owner choices) in `configs/data.yaml`,
+  `src/labellens/ingest/config.py`, and `src/labellens/ingest/validate.py`, with offline
+  tests in `tests/test_validate.py`. Reran `make validate` (`INSULIN LISPRO` switched to
+  `Humalog` / Eli Lilly, `BLA205747; BLA020563`, `20260616`) and `make test` (30 passed,
+  ruff clean). Listed eligible candidates for `METFORMIN`, `SITAGLIPTIN`, and
+  `METFORMIN + SITAGLIPTIN`. Next: owner picks any `set_id` pins, then write the
+  cp1 data-quality note.
 - 2026-12-23: Improved label ranking per drug in `configs/data.yaml` and
   `src/labellens/ingest/validate.py`: added 33 repackager entries (28 entities plus
   spelling/punctuation variants found in `labels.jsonl`), ranked eligible labels by

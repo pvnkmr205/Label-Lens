@@ -137,7 +137,7 @@ def test_prefers_nda_bla_over_newer_anda():
         indications=["Improves glycemic control."],
     )
 
-    kept, dropped, no_eligible, _ = validate_records([newer_anda, older_nda], cfg)
+    kept, dropped, no_eligible, _, _ = validate_records([newer_anda, older_nda], cfg)
     assert [r.id for r in kept] == ["b-nda"]
     assert no_eligible == []
     assert len(dropped) == 1
@@ -169,7 +169,7 @@ def test_prefers_latest_effective_date_then_id_tie_break():
         indications=["Improve glycemic control."],
     )
 
-    kept, dropped, _, _ = validate_records([older, newer_z, newer_b], cfg)
+    kept, dropped, _, _, _ = validate_records([older, newer_z, newer_b], cfg)
     assert [r.id for r in kept] == ["b-newer"]
     reasons = {row.id: row.reason for row in dropped}
     assert reasons == {
@@ -221,7 +221,7 @@ def test_prefers_non_repackager_but_keeps_repackager_if_only_eligible():
         indications=["Improve glycemic control."],
     )
 
-    kept, dropped, no_eligible, _ = validate_records(
+    kept, dropped, no_eligible, _, _ = validate_records(
         [newer_repack, older_sponsor, only_repack], cfg
     )
     assert [r.id for r in kept] == ["s1", "m1"]
@@ -296,7 +296,7 @@ def test_preferred_brand_outranks_other_rules_among_eligible_only():
         indications=["Improve glycemic control."],
     )
 
-    kept, dropped, _, not_found = validate_records(
+    kept, dropped, _, not_found, _ = validate_records(
         [
             novolog_mix,
             novolog_repack,
@@ -314,6 +314,72 @@ def test_preferred_brand_outranks_other_rules_among_eligible_only():
     assert reasons["gp-bad"] == "missing_glycemic_control"
 
 
+def test_pinned_set_id_outranks_all_rules_among_eligible_only():
+    cfg = ValidateConfig(
+        input_path="labels.jsonl",
+        output_path="corpus.jsonl",
+        dropped_path="dropped.csv",
+        required_section="indications_and_usage",
+        required_phrase="glycemic control",
+        case_sensitive=False,
+        preferred_application_prefixes=("NDA", "BLA"),
+        inactive_ingredients=("WATER",),
+        salt_suffixes=("HYDROCHLORIDE",),
+        repackagers=("A-S Medication Solutions",),
+        preferred_brands={
+            "INSULIN LISPRO": PreferredBrandRule(
+                brands=("Humalog",), exclude_terms=("Mix",)
+            ),
+        },
+        pinned_set_ids={
+            "INSULIN LISPRO": "set-pinned-anda",
+            "METFORMIN": "set-ineligible-pin",
+        },
+    )
+    humalog_best = _label(
+        "hl-best",
+        substances=["INSULIN LISPRO"],
+        brands=["Humalog"],
+        apps=["BLA020563"],
+        effective_time="20260616",
+        manufacturer="Eli Lilly and Company",
+        indications=["Improve glycemic control."],
+    )
+    pinned_anda = _label(
+        "pin-anda",
+        substances=["INSULIN LISPRO"],
+        brands=["Generic Lispro"],
+        apps=["ANDA999999"],
+        effective_time="20200101",
+        manufacturer="A-S Medication Solutions",
+        indications=["Improve glycemic control."],
+    ).model_copy(update={"set_id": "set-pinned-anda"})
+
+    ineligible_pin = _label(
+        "bad-pin",
+        substances=["METFORMIN"],
+        brands=["Generic Metformin"],
+        apps=["NDA000001"],
+        indications=["No qualifying phrase."],
+    ).model_copy(update={"set_id": "set-ineligible-pin"})
+    fallback_met = _label(
+        "met-fb",
+        substances=["METFORMIN"],
+        brands=["Fallback Metformin"],
+        apps=["ANDA000002"],
+        indications=["Improve glycemic control."],
+    )
+
+    kept, dropped, _, _, pinned_not_found = validate_records(
+        [humalog_best, pinned_anda, ineligible_pin, fallback_met], cfg
+    )
+    assert [r.id for r in kept] == ["pin-anda", "met-fb"]
+    assert pinned_not_found == ["METFORMIN: set-ineligible-pin"]
+    reasons = {d.id: d.reason for d in dropped}
+    assert reasons["hl-best"] == "duplicate_not_pinned_set_id"
+    assert reasons["bad-pin"] == "missing_glycemic_control"
+
+
 def test_repo_config_has_repackagers_and_preferred_brands():
     cfg = load_config(Path("configs/data.yaml"))
     assert cfg.validate is not None
@@ -321,7 +387,10 @@ def test_repo_config_has_repackagers_and_preferred_brands():
     assert cfg.validate.preferred_brands is not None
     assert "INSULIN ASPART" in cfg.validate.preferred_brands
     assert "Mix" in cfg.validate.preferred_brands["INSULIN ASPART"].exclude_terms
+    assert "INSULIN LISPRO" in cfg.validate.preferred_brands
+    assert "Mix" in cfg.validate.preferred_brands["INSULIN LISPRO"].exclude_terms
     assert "METFORMIN" in cfg.validate.preferred_brands
+    assert cfg.validate.pinned_set_ids == {}
 
 
 def test_no_eligible_label_and_water_only_and_output_files(tmp_path: Path):

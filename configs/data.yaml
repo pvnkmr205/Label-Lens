@@ -80,12 +80,20 @@ validate:
     - "REMEDYREPACK INC."
     - "St. Mary's Medical Park Pharmacy"
     - "Unit Dose Solutions, Inc."
+  # Optional per-drug pinned set_id (among eligible labels only).
+  # Outranks preferred brands, NDA/BLA, non-repackager, effective date, and label id tie-break.
+  pinned_set_ids: {}
   # Optional per-drug preferred brands (among eligible labels only).
   # Outranks NDA/BLA, non-repackager, effective date, and label id tie-break.
   preferred_brands:
     "INSULIN ASPART":
       brands:
         - "NovoLog"
+      exclude_terms:
+        - "Mix"
+    "INSULIN LISPRO":
+      brands:
+        - "Humalog"
       exclude_terms:
         - "Mix"
     "METFORMIN":

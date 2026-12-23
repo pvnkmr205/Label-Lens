@@ -53,6 +53,7 @@ class ValidateConfig:
     salt_suffixes: tuple[str, ...]
     repackagers: tuple[str, ...] = ()
     preferred_brands: dict[str, PreferredBrandRule] | None = None
+    pinned_set_ids: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,22 @@ def load_config(path: Path) -> DataConfig:
                     exclude_terms=tuple(x.strip() for x in exclude_raw),
                 )
 
+        pinned_set_ids: dict[str, str] = {}
+        if "pinned_set_ids" in val_raw and val_raw["pinned_set_ids"] is not None:
+            pin_raw = _require_mapping(
+                val_raw["pinned_set_ids"], "validate.pinned_set_ids"
+            )
+            for drug_key_raw, set_id_raw in pin_raw.items():
+                if not isinstance(drug_key_raw, str) or not drug_key_raw.strip():
+                    raise ValueError(
+                        "Keys in 'validate.pinned_set_ids' must be non-empty str"
+                    )
+                if not isinstance(set_id_raw, str) or not set_id_raw.strip():
+                    raise ValueError(
+                        f"Expected non-empty set_id string for {drug_key_raw}"
+                    )
+                pinned_set_ids[drug_key_raw.strip().upper()] = set_id_raw.strip()
+
         validate_config = ValidateConfig(
             input_path=_require_str(val_raw, "input_path", "validate"),
             output_path=_require_str(val_raw, "output_path", "validate"),
@@ -247,6 +264,7 @@ def load_config(path: Path) -> DataConfig:
             salt_suffixes=_str_list("salt_suffixes", allow_empty=True),
             repackagers=repackagers,
             preferred_brands=preferred_brands,
+            pinned_set_ids=pinned_set_ids,
         )
 
     return DataConfig(
