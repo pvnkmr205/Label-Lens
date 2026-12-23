@@ -20,8 +20,20 @@ SECTIONS = (
     "contraindications",
     "warnings_and_cautions",
     "warnings",
+    "precautions",
+    "general_precautions",
     "adverse_reactions",
     "drug_interactions",
+    "overdosage",
+    "use_in_specific_populations",
+    "pregnancy",
+    "nursing_mothers",
+    "pediatric_use",
+    "geriatric_use",
+    "labor_and_delivery",
+    "teratogenic_effects",
+    "nonteratogenic_effects",
+    "risks",
 )
 
 

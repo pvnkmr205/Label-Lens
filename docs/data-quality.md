@@ -37,6 +37,8 @@ Kept labels by application type: **29 NDA** (`20191218`–`20261216`), **10 BLA*
 
 ## 4. Missing Sections Among the 50 Kept Labels
 
+All 20 configured sections in [configs/data.yaml](../configs/data.yaml) (expanded after auditing unextracted raw fields on the 50 kept labels):
+
 | Section | Missing (of 50) | Notes |
 |---|---:|---|
 | `boxed_warning` | 28 | Expected for drugs without an FDA boxed warning |
@@ -45,10 +47,22 @@ Kept labels by application type: **29 NDA** (`20191218`–`20261216`), **10 BLA*
 | `contraindications` | 0 | Present on all 50 |
 | `warnings_and_cautions` | 4 | Missing on `ACARBOSE`, `GLIPIZIDE + METFORMIN`, `GLYBURIDE`, `MIGLITOL` |
 | `warnings` | 49 | Present only on `GLYBURIDE` |
+| `precautions` | 46 | Present on all 4 older-format labels missing `warnings_and_cautions` |
+| `general_precautions` | 48 | Present on `GLYBURIDE`, `MIGLITOL` |
 | `adverse_reactions` | 0 | Present on all 50 |
 | `drug_interactions` | 0 | Present on all 50 |
+| `overdosage` | 0 | Present on all 50 |
+| `use_in_specific_populations` | 4 | Missing on `ACARBOSE`, `GLIPIZIDE + METFORMIN`, `GLYBURIDE`, `MIGLITOL` |
+| `pregnancy` | 2 | Missing on `GLIPIZIDE + METFORMIN`, `GLYBURIDE + METFORMIN` |
+| `nursing_mothers` | 46 | Present on older-format labels (4/50) |
+| `pediatric_use` | 2 | Missing on `GLIPIZIDE + METFORMIN`, `GLYBURIDE + METFORMIN` |
+| `geriatric_use` | 2 | Missing on `GLIPIZIDE + METFORMIN`, `GLYBURIDE + METFORMIN` |
+| `labor_and_delivery` | 49 | Holds Lactation Risk Summary on `BEXAGLIFLOZIN` |
+| `teratogenic_effects` | 48 | Present on `GLYBURIDE`, `MIGLITOL` |
+| `nonteratogenic_effects` | 49 | Holds neonatal hypoglycemia warning on `GLYBURIDE` |
+| `risks` | 49 | Holds pregnancy Risk Summary on `METFORMIN + SAXAGLIPTIN` |
 
-Section text is stored verbatim as `list[str]`; missing sections stay `[]`.
+Every one of the 50 kept labels now has at least one of `warnings_and_cautions`, `warnings`, or `precautions` (`0` missing all three). Section text is stored verbatim as `list[str]`; missing sections stay `[]`.
 
 ## 5. How a Label Is Chosen
 
@@ -84,6 +98,6 @@ Section text is stored verbatim as `list[str]`; missing sections stay `[]`.
 - **No `Glucophage` label:** `METFORMIN: Glucophage` returned `0` records anywhere in `labels.jsonl` (eligible or ineligible), so an immediate-release generic (`ANDA205096`, Westminster) was pinned instead.
 - **OTC insulins excluded:** U-100 human regular and NPH insulins (e.g., `HUMULIN R`, `NOVOLIN`) are tagged `HUMAN OTC DRUG` on openFDA and are excluded by the prescription-only filter. `INSULIN HUMAN` therefore contains only `Humulin R U-500 KwikPen` (`BLA018780`, `20260701`).
 - **Older maker labels chosen over newer repackager copies (14 drugs):** Preferring non-repackagers selects older `effective_time` labels for `BEXAGLIFLOZIN` (`20260623` vs `20260730`), `CANAGLIFLOZIN` (`20260611` vs `20261130`), `DAPAGLIFLOZIN` (`20260603` vs `20260918`), `EMPAGLIFLOZIN` (`20261110` vs `20261201`), `GLYBURIDE + METFORMIN` (`20260707` vs `20260818`), `INSULIN ASPART` (`20230228` vs `20261204`), `INSULIN DEGLUDEC` (`20220701` vs `20240603`), `INSULIN LISPRO` (`20260616` vs `20260918`), `LINAGLIPTIN` (`20250321` vs `20261125`), `METFORMIN` (`20261203` vs `20261217`), `MIGLITOL` (`20211207` vs `20220401`), `NATEGLINIDE` (`20250224` vs `20250415`), `REPAGLINIDE` (`20250915` vs `20251104`), and `SITAGLIPTIN` (`20241114` vs `20261124`). The oldest kept label overall is `PRAMLINTIDE` (`SymlinPen`, `20191218`).
-- **`warnings` vs `warnings_and_cautions`:** Across the 50 kept labels, `0` have both sections, `46` have `warnings_and_cautions` only, `1` (`GLYBURIDE`) has `warnings` only, and `3` (`ACARBOSE`, `GLIPIZIDE + METFORMIN`, `MIGLITOL`) are missing both. Downstream indexing and retrieval must search both fields and report clearly when neither exists.
+- **`warnings` vs `warnings_and_cautions` vs `precautions`:** Across the 50 kept labels, `0` have both `warnings` and `warnings_and_cautions`, `46` have `warnings_and_cautions` only, `1` (`GLYBURIDE`) has `warnings`, and the 4 older-format labels missing `warnings_and_cautions` (`ACARBOSE`, `GLIPIZIDE + METFORMIN`, `GLYBURIDE`, `MIGLITOL`) all carry `precautions` (`0` missing all three). Similarly, `4` older-format labels lack `use_in_specific_populations` and instead carry `nursing_mothers`/`precautions` subsections. Downstream retrieval should search across these parallel section names.
 - **Bundled diluent brand labels:** Both `INSULIN ASPART` (`Insulin Diluting Medium for NovoLog; NOVOLOG`) and `INSULIN LISPRO` (`...; Sterile Diluent`) list diluent products alongside the active insulin in `brand_names`; `WATER` is ignored during drug grouping.
 - **No non-diabetic indications:** Weight-management-only GLP-1/GIP labels (`WEGOVY`, `Saxenda`, `Zepbound`) are excluded by the `"glycemic control"` eligibility rule.

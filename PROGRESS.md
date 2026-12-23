@@ -27,6 +27,14 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Audited unextracted raw fields on all 50 kept labels and added 12
+  safety-text sections (`precautions`, `general_precautions`, `overdosage`,
+  `use_in_specific_populations`, `pregnancy`, `nursing_mothers`, `pediatric_use`,
+  `geriatric_use`, `labor_and_delivery`, `teratogenic_effects`, `nonteratogenic_effects`,
+  `risks`) to `configs/data.yaml` (20 sections total) and `tests/test_parse.py`. Reran
+  `make parse`, `make validate` (50 kept, 869 dropped, 0 missing all of
+  `warnings_and_cautions`/`warnings`/`precautions`), and `make test` (30 passed, ruff
+  clean). Updated `docs/data-quality.md`. `cp1` left unchecked and untagged.
 - 2026-12-23: Wrote `docs/data-quality.md` from actual run outputs (`manifest.json`,
   `labels.jsonl`, `corpus.jsonl`, `dropped.csv`, and `configs/data.yaml`) with all counts
   computed by script. `cp1` left unchecked and untagged pending owner review.
