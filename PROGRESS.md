@@ -27,6 +27,15 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Wrote `docs/data-quality.md` from actual run outputs (`manifest.json`,
+  `labels.jsonl`, `corpus.jsonl`, `dropped.csv`, and `configs/data.yaml`) with all counts
+  computed by script. `cp1` left unchecked and untagged pending owner review.
+- 2026-12-23: Pinned three `set_id` labels in `configs/data.yaml` (`SITAGLIPTIN`:
+  `JANUVIA` / `f85a48d0-0407-4c50-b0fa-7673a160bf01`; `METFORMIN + SITAGLIPTIN`:
+  `JANUMET` / `d19c7ed0-ad5c-426e-b2df-722508f97d67`; `METFORMIN`: Westminster IR /
+  `583dac53-65e7-4710-912a-ecd89d07ad03`) and updated `test_validate.py`. Reran
+  `make validate` (50 kept, 869 dropped, 0 pins not found) and `make test` (30 passed,
+  ruff clean). Next: write the cp1 data-quality note.
 - 2026-12-23: Added preferred brand `INSULIN LISPRO`: `Humalog` (excluding `Mix`) and
   optional `pinned_set_ids` support (outranks all other rules among eligible labels
   only; left empty `{}` pending owner choices) in `configs/data.yaml`,

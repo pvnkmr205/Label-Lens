@@ -82,7 +82,10 @@ validate:
     - "Unit Dose Solutions, Inc."
   # Optional per-drug pinned set_id (among eligible labels only).
   # Outranks preferred brands, NDA/BLA, non-repackager, effective date, and label id tie-break.
-  pinned_set_ids: {}
+  pinned_set_ids:
+    "SITAGLIPTIN": "f85a48d0-0407-4c50-b0fa-7673a160bf01"
+    "METFORMIN + SITAGLIPTIN": "d19c7ed0-ad5c-426e-b2df-722508f97d67"
+    "METFORMIN": "583dac53-65e7-4710-912a-ecd89d07ad03"
   # Optional per-drug preferred brands (among eligible labels only).
   # Outranks NDA/BLA, non-repackager, effective date, and label id tie-break.
   preferred_brands:

@@ -390,7 +390,11 @@ def test_repo_config_has_repackagers_and_preferred_brands():
     assert "INSULIN LISPRO" in cfg.validate.preferred_brands
     assert "Mix" in cfg.validate.preferred_brands["INSULIN LISPRO"].exclude_terms
     assert "METFORMIN" in cfg.validate.preferred_brands
-    assert cfg.validate.pinned_set_ids == {}
+    assert cfg.validate.pinned_set_ids == {
+        "SITAGLIPTIN": "f85a48d0-0407-4c50-b0fa-7673a160bf01",
+        "METFORMIN + SITAGLIPTIN": "d19c7ed0-ad5c-426e-b2df-722508f97d67",
+        "METFORMIN": "583dac53-65e7-4710-912a-ecd89d07ad03",
+    }
 
 
 def test_no_eligible_label_and_water_only_and_output_files(tmp_path: Path):
