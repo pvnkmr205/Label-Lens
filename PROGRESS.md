@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp1 (Data)
-Next task: validate labels, keep the latest label per drug, and record what was dropped
+Next task: write the data-quality note
 Last updated: 2026-12-23
 
 ## Checkpoints
@@ -21,12 +21,23 @@ Tick a box only when everything under "done when" is true, then run:
 ## Current tasks (cp1)
 - [x] Pull raw labels into data/raw, with query and fetch time
 - [x] Parse names and sections
-- [ ] Validate, keep the latest label per drug, record what was dropped
+- [x] Validate, keep the latest label per drug, record what was dropped
 - [ ] Write the data-quality note
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-23: Added `miglitol` and `pramlintide` to `configs/data.yaml`, reran ingest
+  (`data/raw/openfda/20261223T083517Z`, 1105 raw records across 48 queries, 0 no-results,
+  0 failures) and parse (919 unique labels, 0 parse failures). Added `validate:` rules in
+  `configs/data.yaml`, `ValidateConfig` in `config.py`, `src/labellens/ingest/validate.py`,
+  offline tests in `tests/test_validate.py`, and `make validate`. Wrote
+  `data/processed/corpus.jsonl` (50 drugs kept, 0 drugs with no eligible label) and
+  `data/processed/dropped.csv` (869 dropped: 600 non-preferred application, 244 older
+  effective date, 7 ID tie-break, 9 missing `glycemic control`, 9 missing
+  `indications_and_usage`). Note for data-quality review: several winning NDA/BLA labels
+  come from repackagers (e.g., A-S Medication Solutions, Cardinal Health 107, REMEDYREPACK)
+  with newer `effective_time` values. Next: cp1, write the data-quality note.
 - 2026-12-23: Parsed raw openFDA run `data/raw/openfda/20261222T081428Z` into
   `data/processed/labels.jsonl` (gitignored). Added `pydantic` dependency, `parse`
   section in `configs/data.yaml`, `src/labellens/ingest/parse.py`, offline tests in

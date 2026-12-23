@@ -1,0 +1,348 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cmp_to_key
+from pathlib import Path
+
+from labellens.ingest.config import ValidateConfig, load_config
+from labellens.ingest.parse import LabelRecord
+
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True)
+class DroppedRow:
+    id: str
+    brand: str
+    drug: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class ValidateSummary:
+    input_path: str
+    output_path: str
+    dropped_path: str
+    input_labels: int
+    distinct_drugs_seen: int
+    kept_labels: int
+    dropped_labels: int
+    drugs_without_eligible_label: list[str]
+    drop_counts_by_reason: dict[str, int]
+    kept_rows: list[dict[str, str]]
+
+
+def normalize_ingredient(name: str, salt_suffixes: Sequence[str]) -> str:
+    """Uppercase and iteratively strip configured salt/hydrate suffixes."""
+    cleaned = _WHITESPACE_RE.sub(" ", name.strip().upper())
+    suffixes = tuple(s.strip().upper() for s in salt_suffixes if s.strip())
+    changed = True
+    while changed and cleaned:
+        changed = False
+        for suffix in suffixes:
+            token = f" {suffix}"
+            if cleaned.endswith(token):
+                cleaned = cleaned[: -len(token)].rstrip()
+                changed = True
+                break
+    return cleaned
+
+
+def drug_key(
+    substance_names: Sequence[str],
+    *,
+    salt_suffixes: Sequence[str],
+    inactive_ingredients: Sequence[str],
+) -> frozenset[str]:
+    """Return the order-, salt-, and inactive-ingredient-insensitive drug key."""
+    inactive = {item.strip().upper() for item in inactive_ingredients if item.strip()}
+    ingredients: set[str] = set()
+    for name in substance_names:
+        norm = normalize_ingredient(name, salt_suffixes)
+        if norm and norm not in inactive:
+            ingredients.add(norm)
+    return frozenset(ingredients)
+
+
+def format_drug_name(active_set: frozenset[str]) -> str:
+    return " + ".join(sorted(active_set))
+
+
+def has_preferred_application(
+    application_numbers: Sequence[str], prefixes: Sequence[str]
+) -> bool:
+    """Return True if any application number starts with a configured prefix+digit."""
+    upper_prefixes = tuple(p.strip().upper() for p in prefixes if p.strip())
+    for app in application_numbers:
+        upper = app.strip().upper()
+        for prefix in upper_prefixes:
+            if (
+                upper.startswith(prefix)
+                and upper[len(prefix) : len(prefix) + 1].isdigit()
+            ):
+                return True
+    return False
+
+
+def eligibility_failure_reason(
+    record: LabelRecord, config: ValidateConfig
+) -> str | None:
+    """Return None when eligible, or the drop reason string when ineligible."""
+    parts = record.sections.get(config.required_section, [])
+    text = "\n".join(parts)
+    if not text.strip():
+        return f"missing_{config.required_section}"
+    haystack = text if config.case_sensitive else text.lower()
+    needle = (
+        config.required_phrase
+        if config.case_sensitive
+        else config.required_phrase.lower()
+    )
+    if needle not in haystack:
+        slug = re.sub(r"[^a-z0-9]+", "_", config.required_phrase.lower()).strip("_")
+        return f"missing_{slug}"
+    return None
+
+
+def _date_sort_key(effective_time: str | None) -> str:
+    return (effective_time or "").strip()
+
+
+def _compare_candidates(a: LabelRecord, b: LabelRecord, prefixes: Sequence[str]) -> int:
+    """Compare two eligible labels; negative means `a` wins over `b`."""
+    a_pref = has_preferred_application(a.application_numbers, prefixes)
+    b_pref = has_preferred_application(b.application_numbers, prefixes)
+    if a_pref != b_pref:
+        return -1 if a_pref else 1
+
+    a_date = _date_sort_key(a.effective_time)
+    b_date = _date_sort_key(b.effective_time)
+    if a_date != b_date:
+        # Non-empty date beats empty; lexicographically larger date (YYYYMMDD) wins.
+        if not a_date:
+            return 1
+        if not b_date:
+            return -1
+        return -1 if a_date > b_date else 1
+
+    if a.id != b.id:
+        return -1 if a.id < b.id else 1
+    return 0
+
+
+def _duplicate_drop_reason(
+    winner: LabelRecord, loser: LabelRecord, prefixes: Sequence[str]
+) -> str:
+    win_pref = has_preferred_application(winner.application_numbers, prefixes)
+    lose_pref = has_preferred_application(loser.application_numbers, prefixes)
+    if win_pref and not lose_pref:
+        return "duplicate_non_preferred_application"
+    if _date_sort_key(winner.effective_time) > _date_sort_key(loser.effective_time):
+        return "duplicate_older_effective_date"
+    return "duplicate_tie_break_id"
+
+
+def validate_records(
+    records: Sequence[LabelRecord], config: ValidateConfig
+) -> tuple[list[LabelRecord], list[DroppedRow], list[str]]:
+    """Filter eligible labels and keep the single best label per drug."""
+    by_drug: dict[frozenset[str], list[LabelRecord]] = defaultdict(list)
+    dropped: list[DroppedRow] = []
+
+    for record in records:
+        active_set = drug_key(
+            record.substance_names,
+            salt_suffixes=config.salt_suffixes,
+            inactive_ingredients=config.inactive_ingredients,
+        )
+        if not active_set:
+            dropped.append(
+                DroppedRow(
+                    id=record.id,
+                    brand="; ".join(record.brand_names),
+                    drug="",
+                    reason="no_active_ingredients",
+                )
+            )
+            continue
+        by_drug[active_set].append(record)
+
+    kept: list[LabelRecord] = []
+    drugs_without_eligible: list[str] = []
+    comparator = cmp_to_key(
+        lambda a, b: _compare_candidates(a, b, config.preferred_application_prefixes)
+    )
+
+    for active_set in sorted(by_drug, key=format_drug_name):
+        drug_name = format_drug_name(active_set)
+        eligible: list[LabelRecord] = []
+        for record in by_drug[active_set]:
+            reason = eligibility_failure_reason(record, config)
+            if reason is not None:
+                dropped.append(
+                    DroppedRow(
+                        id=record.id,
+                        brand="; ".join(record.brand_names),
+                        drug=drug_name,
+                        reason=reason,
+                    )
+                )
+            else:
+                eligible.append(record)
+
+        if not eligible:
+            drugs_without_eligible.append(drug_name)
+            continue
+
+        ordered = sorted(eligible, key=comparator)
+        winner = ordered[0]
+        kept.append(winner)
+        for loser in ordered[1:]:
+            dropped.append(
+                DroppedRow(
+                    id=loser.id,
+                    brand="; ".join(loser.brand_names),
+                    drug=drug_name,
+                    reason=_duplicate_drop_reason(
+                        winner, loser, config.preferred_application_prefixes
+                    ),
+                )
+            )
+
+    return kept, dropped, drugs_without_eligible
+
+
+def read_labels_jsonl(path: Path) -> list[LabelRecord]:
+    records: list[LabelRecord] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            records.append(LabelRecord.model_validate_json(line))
+    return records
+
+
+def write_corpus_jsonl(records: Sequence[LabelRecord], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        for record in records:
+            fh.write(record.model_dump_json())
+            fh.write("\n")
+
+
+def write_dropped_csv(rows: Sequence[DroppedRow], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["id", "brand", "drug", "reason"])
+        for row in rows:
+            writer.writerow([row.id, row.brand, row.drug, row.reason])
+
+
+def validate_file(
+    config: ValidateConfig,
+    *,
+    input_path_override: Path | None = None,
+    output_path_override: Path | None = None,
+    dropped_path_override: Path | None = None,
+) -> tuple[list[LabelRecord], ValidateSummary]:
+    input_path = (
+        input_path_override
+        if input_path_override is not None
+        else Path(config.input_path)
+    )
+    output_path = (
+        output_path_override
+        if output_path_override is not None
+        else Path(config.output_path)
+    )
+    dropped_path = (
+        dropped_path_override
+        if dropped_path_override is not None
+        else Path(config.dropped_path)
+    )
+
+    records = read_labels_jsonl(input_path)
+    kept, dropped, no_eligible = validate_records(records, config)
+    write_corpus_jsonl(kept, output_path)
+    write_dropped_csv(dropped, dropped_path)
+
+    drop_counts = dict(sorted(Counter(row.reason for row in dropped).items()))
+    kept_rows: list[dict[str, str]] = []
+    for record in kept:
+        active = drug_key(
+            record.substance_names,
+            salt_suffixes=config.salt_suffixes,
+            inactive_ingredients=config.inactive_ingredients,
+        )
+        kept_rows.append(
+            {
+                "drug": format_drug_name(active),
+                "brand": "; ".join(record.brand_names),
+                "manufacturer": "; ".join(record.manufacturers),
+                "application_number": "; ".join(record.application_numbers),
+                "effective_time": record.effective_time or "",
+                "id": record.id,
+            }
+        )
+
+    distinct_drugs_seen = len(kept) + len(no_eligible)
+    summary = ValidateSummary(
+        input_path=input_path.as_posix(),
+        output_path=output_path.as_posix(),
+        dropped_path=dropped_path.as_posix(),
+        input_labels=len(records),
+        distinct_drugs_seen=distinct_drugs_seen,
+        kept_labels=len(kept),
+        dropped_labels=len(dropped),
+        drugs_without_eligible_label=no_eligible,
+        drop_counts_by_reason=drop_counts,
+        kept_rows=kept_rows,
+    )
+    return kept, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Validate parsed labels, keep one per drug, and record dropped rows."
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/data.yaml"),
+        help="Path to YAML configuration file.",
+    )
+    args = parser.parse_args(argv)
+
+    config = load_config(args.config)
+    if config.validate is None:
+        raise ValueError(f"Missing 'validate' section in {args.config}")
+
+    _, summary = validate_file(config.validate)
+
+    print(f"Input: {summary.input_path} ({summary.input_labels} labels)")
+    print(f"Corpus written: {summary.output_path} ({summary.kept_labels} drugs kept)")
+    print(f"Dropped written: {summary.dropped_path} ({summary.dropped_labels} rows)")
+    print(f"Distinct drugs seen: {summary.distinct_drugs_seen}")
+    print("\nDrugs kept:")
+    for row in summary.kept_rows:
+        print(
+            f"  {row['drug']} | {row['brand']} | {row['manufacturer']} | "
+            f"{row['application_number']} | {row['effective_time']}"
+        )
+    print(
+        f"\nDrugs with no eligible label ({len(summary.drugs_without_eligible_label)}):"
+        f" {summary.drugs_without_eligible_label}"
+    )
+    print("\nDrop counts by reason:")
+    for reason, count in summary.drop_counts_by_reason.items():
+        print(f"  {reason:38s}: {count:4d}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

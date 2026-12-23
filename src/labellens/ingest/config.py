@@ -35,6 +35,19 @@ class ParseConfig:
 
 
 @dataclass(frozen=True)
+class ValidateConfig:
+    input_path: str
+    output_path: str
+    dropped_path: str
+    required_section: str
+    required_phrase: str
+    case_sensitive: bool
+    preferred_application_prefixes: tuple[str, ...]
+    inactive_ingredients: tuple[str, ...]
+    salt_suffixes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class DrugSpec:
     name: str
     drug_class: str
@@ -46,6 +59,7 @@ class DataConfig:
     openfda: OpenFDAConfig
     drugs: tuple[DrugSpec, ...]
     parse: ParseConfig | None = None
+    validate: ValidateConfig | None = None
 
 
 def _require_mapping(data: Any, context: str) -> dict[str, Any]:
@@ -160,7 +174,39 @@ def load_config(path: Path) -> DataConfig:
             sections=tuple(s.strip() for s in sections_raw),
         )
 
-    return DataConfig(openfda=openfda, drugs=tuple(drugs), parse=parse_config)
+    validate_config: ValidateConfig | None = None
+    if "validate" in root:
+        val_raw = _require_mapping(root.get("validate"), "validate")
+        case_sensitive = val_raw.get("case_sensitive")
+        if not isinstance(case_sensitive, bool):
+            raise TypeError("Missing or invalid boolean 'case_sensitive' in validate")
+
+        def _str_list(key: str, *, allow_empty: bool = False) -> tuple[str, ...]:
+            items = val_raw.get(key)
+            if not isinstance(items, list) or (not allow_empty and not items):
+                raise ValueError(f"Expected string list '{key}' in validate")
+            if not all(isinstance(x, str) and x.strip() for x in items):
+                raise ValueError(f"All items in 'validate.{key}' must be non-empty str")
+            return tuple(x.strip() for x in items)
+
+        validate_config = ValidateConfig(
+            input_path=_require_str(val_raw, "input_path", "validate"),
+            output_path=_require_str(val_raw, "output_path", "validate"),
+            dropped_path=_require_str(val_raw, "dropped_path", "validate"),
+            required_section=_require_str(val_raw, "required_section", "validate"),
+            required_phrase=_require_str(val_raw, "required_phrase", "validate"),
+            case_sensitive=case_sensitive,
+            preferred_application_prefixes=_str_list("preferred_application_prefixes"),
+            inactive_ingredients=_str_list("inactive_ingredients", allow_empty=True),
+            salt_suffixes=_str_list("salt_suffixes", allow_empty=True),
+        )
+
+    return DataConfig(
+        openfda=openfda,
+        drugs=tuple(drugs),
+        parse=parse_config,
+        validate=validate_config,
+    )
 
 
 def load_env_file(path: Path) -> dict[str, str]:

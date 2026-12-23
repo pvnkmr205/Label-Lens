@@ -3,6 +3,7 @@ from labellens.ingest.config import (
     DrugSpec,
     OpenFDAConfig,
     ParseConfig,
+    ValidateConfig,
     load_config,
 )
 from labellens.ingest.openfda import (
@@ -28,6 +29,7 @@ __all__ = [
     "OpenFDAConfig",
     "PageMetadata",
     "ParseConfig",
+    "ValidateConfig",
     "build_request_url",
     "build_search_query",
     "fetch_drug_pages",

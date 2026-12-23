@@ -19,7 +19,7 @@ openfda:
   manifest_filename: "manifest.json"
 
 parse:
-  run_dir: "data/raw/openfda/20261222T081428Z"
+  run_dir: "data/raw/openfda/20261223T083517Z"
   output_path: "data/processed/labels.jsonl"
   metadata_glob: "*.meta.json"
   sections:
@@ -31,6 +31,41 @@ parse:
     - "warnings"
     - "adverse_reactions"
     - "drug_interactions"
+
+validate:
+  input_path: "data/processed/labels.jsonl"
+  output_path: "data/processed/corpus.jsonl"
+  dropped_path: "data/processed/dropped.csv"
+  required_section: "indications_and_usage"
+  required_phrase: "glycemic control"
+  case_sensitive: false
+  preferred_application_prefixes:
+    - "NDA"
+    - "BLA"
+  inactive_ingredients:
+    - "WATER"
+  # Verified against real openFDA substance_name values.
+  salt_suffixes:
+    - "2,3-BUTANEDIOL MONOHYDRATE"
+    - "HYDROCHLORIDE"
+    - "BENZOATE"
+    - "PHOSPHATE"
+    - "PIDOLATE"
+    - "PROPANEDIOL"
+    - "MONOHYDRATE"
+    - "DIHYDRATE"
+    - "ANHYDROUS"
+    - "SULFATE"
+    - "SODIUM"
+    - "POTASSIUM"
+    - "TARTRATE"
+    - "MALEATE"
+    - "FUMARATE"
+    - "MESYLATE"
+    - "BESYLATE"
+    - "ACETATE"
+    - "CITRATE"
+    - "SUCCINATE"
 
 drugs:
   # Biguanide
@@ -115,10 +150,18 @@ drugs:
     class: "meglitinide"
     generic_name_terms: ["nateglinide"]
 
-  # Alpha-glucosidase inhibitor
+  # Alpha-glucosidase inhibitors
   - name: "acarbose"
     class: "alpha_glucosidase"
     generic_name_terms: ["acarbose"]
+  - name: "miglitol"
+    class: "alpha_glucosidase"
+    generic_name_terms: ["miglitol"]
+
+  # Amylin analog
+  - name: "pramlintide"
+    class: "amylin_analog"
+    generic_name_terms: ["pramlintide"]
 
   # Insulins (prescription-only; note U-100 OTC human regular/NPH insulins are excluded by product_type filter)
   - name: "insulin_glargine"
