@@ -1,4 +1,4 @@
-.PHONY: test ingest parse validate chunk
+.PHONY: test ingest parse validate chunk index search
 
 ingest:
 	uv run python -m labellens.ingest --config configs/data.yaml
@@ -11,6 +11,12 @@ validate:
 
 chunk:
 	uv run python -m labellens.index.chunk --config configs/index.yaml
+
+index:
+	uv run python -m labellens.index.dense build --config configs/index.yaml
+
+search:
+	uv run python -m labellens.index.dense search --config configs/index.yaml --question "$(Q)"
 
 test:
 	uv run pytest

@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp2 (Naive RAG)
-Next task: embed and index chunks.jsonl locally with bge-small
+Next task: implement single LLM client in src/labellens/llm with disk cache
 Last updated: 2026-12-26
 
 ## Checkpoints
@@ -20,13 +20,24 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Current tasks (cp2)
 - [x] Chunk the 50 labels by section for bge-small
-- [ ] Embed and index chunks with bge-small
+- [x] Embed and index chunks with bge-small
 - [ ] Implement single LLM client in src/labellens/llm with disk cache
 - [ ] Build CLI that returns cited answers
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Built CPU FAISS dense index (`IndexFlatIP`, `dim=384`) over
+  `data/processed/chunks.jsonl` using `BAAI/bge-small-en-v1.5` (`fastembed==0.7.4` +
+  `onnxruntime==1.20.1`, pinned below 1.32.0 which crashed on Windows import). Added
+  `index:` settings in `configs/index.yaml`, `src/labellens/index/dense.py`,
+  `make index` / `make search`, and offline tests in `tests/test_index.py`. Built
+  `data/processed/faiss_bge_small/index.faiss` (1,551 vectors, 2,382,381 bytes,
+  549.50s build time, max embedded length with `Drug | Brand | Section` header = 497
+  tokens <= 512). Skipped 17 heading-only chunks (`<10` tokens) from the index while
+  keeping `chunks.jsonl` untouched (1,568 chunks). Verified top-5 retrieval with BGE
+  query instruction on the 3 test questions. Next: cp2, implement single LLM client in
+  `src/labellens/llm` with disk cache.
 - 2026-12-26: Measured and removed verbatim cross-section duplicates (ignoring
   whitespace) during chunking only (`data/raw` and `corpus.jsonl` unchanged). Added
   `section_dedupe_children` in `configs/index.yaml` (`use_in_specific_populations`,

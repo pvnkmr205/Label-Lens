@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from labellens.index.chunk import ChunkRecord
+from labellens.index.dense import (
+    IndexConfig,
+    build_index,
+    format_passage_for_embedding,
+    format_search_results,
+    load_dense_index,
+    load_index_config,
+)
+
+_WORD_RE = re.compile(r"\S+")
+
+
+@dataclass(frozen=True)
+class _FakeEncoding:
+    ids: list[int]
+    offsets: list[tuple[int, int]]
+
+
+class FakeTokenizer:
+    def encode(self, text: str, add_special_tokens: bool = True) -> _FakeEncoding:
+        ids: list[int] = []
+        offsets: list[tuple[int, int]] = []
+        for match in _WORD_RE.finditer(text):
+            ids.append(hash(match.group(0).lower()) & 0xFFFF)
+            offsets.append((match.start(), match.end()))
+        if add_special_tokens:
+            return _FakeEncoding(
+                ids=[101, *ids, 102], offsets=[(0, 0), *offsets, (0, 0)]
+            )
+        return _FakeEncoding(ids=ids, offsets=offsets)
+
+
+class FakeEmbedder:
+    """Deterministic keyword-bag embedder recording passage and query inputs."""
+
+    VOCAB = (
+        "metformin",
+        "lactic",
+        "acidosis",
+        "januvia",
+        "sitagliptin",
+        "kidney",
+        "jardiance",
+        "infection",
+        "represent",
+        "searching",
+    )
+
+    def __init__(self) -> None:
+        self.embedded_passages: list[str] = []
+        self.embedded_queries: list[str] = []
+
+    def _vectorize(self, text: str) -> np.ndarray:
+        lower = text.lower()
+        vec = np.array(
+            [float(lower.count(word)) for word in self.VOCAB], dtype=np.float32
+        )
+        if float(np.linalg.norm(vec)) == 0.0:
+            vec[0] = 1.0
+        return vec
+
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
+        self.embedded_passages.extend(texts)
+        return np.vstack([self._vectorize(t) for t in texts])
+
+    def embed_query(self, text: str) -> np.ndarray:
+        self.embedded_queries.append(text)
+        return self._vectorize(text)
+
+
+def _index_cfg(
+    chunks_path: Path,
+    index_dir: Path,
+    *,
+    model_max_tokens: int = 512,
+    min_chunk_tokens: int = 10,
+) -> IndexConfig:
+    return IndexConfig(
+        chunks_path=str(chunks_path),
+        index_dir=str(index_dir),
+        index_filename="index.faiss",
+        metadata_filename="chunks.jsonl",
+        manifest_filename="manifest.json",
+        model_name="BAAI/bge-small-en-v1.5",
+        model_cache_dir=str(index_dir / "cache"),
+        tokenizer_name="BAAI/bge-small-en-v1.5",
+        tokenizer_cache_dir=str(index_dir / "tok"),
+        model_max_tokens=model_max_tokens,
+        min_chunk_tokens=min_chunk_tokens,
+        batch_size=8,
+        query_instruction="Represent this sentence for searching relevant passages: ",
+        default_top_k=5,
+    )
+
+
+def _chunk(
+    chunk_id: str,
+    *,
+    drug: str,
+    brand: str,
+    section: str,
+    token_count: int,
+    text: str,
+) -> ChunkRecord:
+    return ChunkRecord(
+        chunk_id=chunk_id,
+        drug=drug,
+        brand=brand,
+        section=section,
+        label_id="lbl-1",
+        set_id="set-1",
+        effective_time="20260101",
+        source_url="https://api.fda.gov/drug/label.json",
+        chunk_index=0,
+        token_count=token_count,
+        text=text,
+    )
+
+
+def test_load_repo_index_config():
+    cfg = load_index_config(Path("configs/index.yaml"))
+    assert cfg.model_name == "BAAI/bge-small-en-v1.5"
+    assert cfg.model_max_tokens == 512
+    assert cfg.min_chunk_tokens == 10
+    assert (
+        cfg.query_instruction
+        == "Represent this sentence for searching relevant passages: "
+    )
+    assert cfg.default_top_k == 5
+
+
+def test_build_index_skips_headings_prepends_header_and_keeps_text_unchanged(
+    tmp_path: Path,
+):
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    rows = [
+        _chunk(
+            "head-1",
+            drug="GLYBURIDE",
+            brand="Glyburide",
+            section="precautions",
+            token_count=3,
+            text="PRECAUTIONS",
+        ),
+        _chunk(
+            "met-1",
+            drug="METFORMIN",
+            brand="Metformin Hydrochloride",
+            section="boxed_warning",
+            token_count=20,
+            text="WARNING: LACTIC ACIDOSIS risk.",
+        ),
+        _chunk(
+            "sit-1",
+            drug="SITAGLIPTIN",
+            brand="JANUVIA",
+            section="dosage_and_administration",
+            token_count=18,
+            text="JANUVIA kidney dosage guidance.",
+        ),
+    ]
+    original_chunks_text = "\n".join(r.model_dump_json() for r in rows) + "\n"
+    chunks_path.write_text(original_chunks_text, encoding="utf-8")
+
+    cfg = _index_cfg(chunks_path, index_dir, min_chunk_tokens=10)
+    embedder = FakeEmbedder()
+    summary = build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+
+    # Input chunks.jsonl is untouched.
+    assert chunks_path.read_text(encoding="utf-8") == original_chunks_text
+    assert summary.total_chunks_read == 3
+    assert summary.indexed_count == 2
+    assert summary.skipped_count == 1
+    assert [s.chunk_id for s in summary.skipped_chunks] == ["head-1"]
+
+    # Passages embedded with header, NO query instruction.
+    assert len(embedder.embedded_passages) == 2
+    assert embedder.embedded_passages[0] == format_passage_for_embedding(rows[1])
+    assert embedder.embedded_passages[0].startswith(
+        "Drug: METFORMIN | Brand: Metformin Hydrochloride | Section: boxed_warning\n"
+    )
+    assert all(
+        not p.startswith(cfg.query_instruction) for p in embedder.embedded_passages
+    )
+
+    # Stored text in index metadata remains completely unchanged.
+    stored = [
+        ChunkRecord.model_validate_json(line)
+        for line in (index_dir / "chunks.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert [c.chunk_id for c in stored] == ["met-1", "sit-1"]
+    assert stored[0].text == "WARNING: LACTIC ACIDOSIS risk."
+    manifest = json.loads((index_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["skipped_count"] == 1
+
+
+def test_build_index_rejects_passage_exceeding_model_max_tokens(tmp_path: Path):
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    chunk = _chunk(
+        "too-long",
+        drug="METFORMIN",
+        brand="Brand",
+        section="boxed_warning",
+        token_count=12,
+        text=" ".join(["word"] * 10),
+    )
+    chunks_path.write_text(chunk.model_dump_json() + "\n", encoding="utf-8")
+    cfg = _index_cfg(chunks_path, index_dir, model_max_tokens=15, min_chunk_tokens=10)
+
+    with pytest.raises(ValueError, match="exceeding model_max_tokens=15"):
+        build_index(cfg, embedder=FakeEmbedder(), tokenizer=FakeTokenizer())
+
+
+def test_search_prepends_bge_instruction_only_to_queries_and_ranks_matches(
+    tmp_path: Path,
+):
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    long_text = "Jardiance infection warning: " + ("x" * 240)
+    rows = [
+        _chunk(
+            "met-1",
+            drug="METFORMIN",
+            brand="Metformin",
+            section="boxed_warning",
+            token_count=20,
+            text="WARNING: LACTIC ACIDOSIS cases reported.",
+        ),
+        _chunk(
+            "sit-1",
+            drug="SITAGLIPTIN",
+            brand="JANUVIA",
+            section="dosage_and_administration",
+            token_count=20,
+            text="JANUVIA kidney dosing recommendation.",
+        ),
+        _chunk(
+            "emp-1",
+            drug="EMPAGLIFLOZIN",
+            brand="Jardiance",
+            section="warnings_and_cautions",
+            token_count=20,
+            text=long_text,
+        ),
+    ]
+    chunks_path.write_text(
+        "\n".join(r.model_dump_json() for r in rows) + "\n", encoding="utf-8"
+    )
+
+    cfg = _index_cfg(chunks_path, index_dir)
+    embedder = FakeEmbedder()
+    build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+
+    dense = load_dense_index(cfg, embedder=embedder)
+    results = dense.search("What infections does Jardiance warn about?", top_k=2)
+
+    assert len(results) == 2
+    assert results[0].chunk.chunk_id == "emp-1"
+    assert results[0].rank == 1
+    expected_query = (
+        "Represent this sentence for searching relevant passages: "
+        "What infections does Jardiance warn about?"
+    )
+    assert embedder.embedded_queries == [expected_query]
+
+    formatted = format_search_results(results, preview_chars=200)
+    assert "drug=EMPAGLIFLOZIN" in formatted
+    assert "section=warnings_and_cautions" in formatted
+    assert "score=" in formatted
+    assert ("x" * 240) not in formatted

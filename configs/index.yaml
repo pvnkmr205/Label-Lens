@@ -35,3 +35,21 @@ chunk:
       - "geriatric_use"
       - "teratogenic_effects"
       - "nonteratogenic_effects"
+
+index:
+  chunks_path: "data/processed/chunks.jsonl"
+  index_dir: "data/processed/faiss_bge_small"
+  index_filename: "index.faiss"
+  metadata_filename: "chunks.jsonl"
+  manifest_filename: "manifest.json"
+  model_name: "BAAI/bge-small-en-v1.5"
+  model_cache_dir: ".cache/fastembed"
+  tokenizer_name: "BAAI/bge-small-en-v1.5"
+  tokenizer_cache_dir: ".cache/tokenizers"
+  model_max_tokens: 512
+  # Skip heading-only chunks (3-7 tokens) from the vector index while keeping
+  # them intact in data/processed/chunks.jsonl.
+  min_chunk_tokens: 10
+  batch_size: 32
+  query_instruction: "Represent this sentence for searching relevant passages: "
+  default_top_k: 5

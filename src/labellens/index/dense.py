@@ -1,0 +1,476 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import faiss
+import numpy as np
+import yaml
+
+from labellens.index.chunk import (
+    ChunkConfig,
+    ChunkRecord,
+    TokenizerProtocol,
+    load_hf_tokenizer,
+)
+
+
+class EmbedderProtocol(Protocol):
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray: ...
+
+    def embed_query(self, text: str) -> np.ndarray: ...
+
+
+@dataclass(frozen=True)
+class IndexConfig:
+    chunks_path: str
+    index_dir: str
+    index_filename: str
+    metadata_filename: str
+    manifest_filename: str
+    model_name: str
+    model_cache_dir: str
+    tokenizer_name: str
+    tokenizer_cache_dir: str
+    model_max_tokens: int
+    min_chunk_tokens: int
+    batch_size: int
+    query_instruction: str
+    default_top_k: int
+
+
+@dataclass(frozen=True)
+class SkippedChunkInfo:
+    chunk_id: str
+    drug: str
+    section: str
+    token_count: int
+    text: str
+
+
+@dataclass(frozen=True)
+class IndexSummary:
+    chunks_path: str
+    index_dir: str
+    model_name: str
+    dimension: int
+    total_chunks_read: int
+    indexed_count: int
+    skipped_count: int
+    skipped_chunks: list[SkippedChunkInfo]
+    max_embedded_tokens: int
+    build_seconds: float
+    index_size_bytes: int
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    rank: int
+    score: float
+    chunk: ChunkRecord
+
+
+def _require_mapping(data: Any, context: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise TypeError(f"Expected mapping for {context}")
+    return data
+
+
+def _require_str(mapping: dict[str, Any], key: str, context: str) -> str:
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing or invalid string '{key}' in {context}")
+    return value.strip()
+
+
+def _require_int(mapping: dict[str, Any], key: str, context: str) -> int:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"Missing or invalid integer '{key}' in {context}")
+    return value
+
+
+def load_index_config(path: Path) -> IndexConfig:
+    """Load vector index settings from configs/index.yaml."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    root = _require_mapping(raw, str(path))
+    cfg = _require_mapping(root.get("index"), "index")
+
+    model_max_tokens = _require_int(cfg, "model_max_tokens", "index")
+    min_chunk_tokens = _require_int(cfg, "min_chunk_tokens", "index")
+    batch_size = _require_int(cfg, "batch_size", "index")
+    default_top_k = _require_int(cfg, "default_top_k", "index")
+
+    if model_max_tokens <= 0:
+        raise ValueError("index.model_max_tokens must be > 0")
+    if min_chunk_tokens < 1:
+        raise ValueError("index.min_chunk_tokens must be >= 1")
+    if batch_size < 1:
+        raise ValueError("index.batch_size must be >= 1")
+    if default_top_k < 1:
+        raise ValueError("index.default_top_k must be >= 1")
+
+    query_instruction = cfg.get("query_instruction")
+    if not isinstance(query_instruction, str) or not query_instruction:
+        raise ValueError("Missing or invalid string 'query_instruction' in index")
+
+    return IndexConfig(
+        chunks_path=_require_str(cfg, "chunks_path", "index"),
+        index_dir=_require_str(cfg, "index_dir", "index"),
+        index_filename=_require_str(cfg, "index_filename", "index"),
+        metadata_filename=_require_str(cfg, "metadata_filename", "index"),
+        manifest_filename=_require_str(cfg, "manifest_filename", "index"),
+        model_name=_require_str(cfg, "model_name", "index"),
+        model_cache_dir=_require_str(cfg, "model_cache_dir", "index"),
+        tokenizer_name=_require_str(cfg, "tokenizer_name", "index"),
+        tokenizer_cache_dir=_require_str(cfg, "tokenizer_cache_dir", "index"),
+        model_max_tokens=model_max_tokens,
+        min_chunk_tokens=min_chunk_tokens,
+        batch_size=batch_size,
+        query_instruction=query_instruction,
+        default_top_k=default_top_k,
+    )
+
+
+def _l2_normalize(vectors: np.ndarray) -> np.ndarray:
+    arr = np.asarray(vectors, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    norms = np.linalg.norm(arr, axis=1, keepdims=True)
+    norms = np.where(norms > 0.0, norms, 1.0)
+    return (arr / norms).astype(np.float32, copy=False)
+
+
+class FastEmbedder:
+    """CPU-only fastembed wrapper for BGE passage and query embeddings."""
+
+    def __init__(self, config: IndexConfig) -> None:
+        from fastembed import TextEmbedding
+
+        cache_dir = Path(config.model_cache_dir)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        self._batch_size = config.batch_size
+        self._model = TextEmbedding(
+            model_name=config.model_name,
+            cache_dir=str(cache_dir),
+            providers=["CPUExecutionProvider"],
+        )
+
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
+        if not texts:
+            return np.empty((0, 0), dtype=np.float32)
+        vectors = list(self._model.embed(list(texts), batch_size=self._batch_size))
+        return _l2_normalize(np.vstack(vectors))
+
+    def embed_query(self, text: str) -> np.ndarray:
+        vectors = list(self._model.embed([text], batch_size=1))
+        return _l2_normalize(np.vstack(vectors))[0]
+
+
+def format_passage_for_embedding(chunk: ChunkRecord) -> str:
+    """Build the passage string with drug, brand, and section header."""
+    return f"Drug: {chunk.drug} | Brand: {chunk.brand} | Section: {chunk.section}\n{chunk.text}"
+
+
+def _tokenizer_from_index_config(config: IndexConfig) -> TokenizerProtocol:
+    dummy_chunk_cfg = ChunkConfig(
+        data_config_path="",
+        input_path="",
+        output_path="",
+        tokenizer_name=config.tokenizer_name,
+        tokenizer_cache_dir=config.tokenizer_cache_dir,
+        model_max_tokens=config.model_max_tokens,
+        max_tokens=config.model_max_tokens,
+        overlap_tokens=0,
+        special_tokens_overhead=2,
+    )
+    return load_hf_tokenizer(dummy_chunk_cfg)
+
+
+def build_index(
+    config: IndexConfig,
+    *,
+    embedder: EmbedderProtocol | None = None,
+    tokenizer: TokenizerProtocol | None = None,
+    chunks_path_override: Path | None = None,
+    index_dir_override: Path | None = None,
+) -> IndexSummary:
+    """Embed non-heading chunks with metadata headers and save a FAISS CPU index."""
+    started = time.perf_counter()
+    chunks_path = (
+        chunks_path_override
+        if chunks_path_override is not None
+        else Path(config.chunks_path)
+    )
+    index_dir = (
+        index_dir_override if index_dir_override is not None else Path(config.index_dir)
+    )
+    if not chunks_path.is_file():
+        raise FileNotFoundError(f"Chunks file not found: {chunks_path}")
+
+    all_chunks = [
+        ChunkRecord.model_validate_json(line)
+        for line in chunks_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if not all_chunks:
+        raise ValueError(f"No chunks found in {chunks_path}")
+
+    resolved_tokenizer = (
+        tokenizer if tokenizer is not None else _tokenizer_from_index_config(config)
+    )
+    resolved_embedder = embedder if embedder is not None else FastEmbedder(config)
+
+    indexed_chunks: list[ChunkRecord] = []
+    skipped_chunks: list[SkippedChunkInfo] = []
+    passage_texts: list[str] = []
+    max_embedded_tokens = 0
+
+    for chunk in all_chunks:
+        if chunk.token_count < config.min_chunk_tokens:
+            skipped_chunks.append(
+                SkippedChunkInfo(
+                    chunk_id=chunk.chunk_id,
+                    drug=chunk.drug,
+                    section=chunk.section,
+                    token_count=chunk.token_count,
+                    text=chunk.text,
+                )
+            )
+            continue
+
+        passage = format_passage_for_embedding(chunk)
+        total_tokens = len(
+            resolved_tokenizer.encode(passage, add_special_tokens=True).ids
+        )
+        if total_tokens > config.model_max_tokens:
+            raise ValueError(
+                f"Chunk {chunk.chunk_id} with header has {total_tokens} tokens, "
+                f"exceeding model_max_tokens={config.model_max_tokens}"
+            )
+        max_embedded_tokens = max(max_embedded_tokens, total_tokens)
+
+        indexed_chunks.append(chunk)
+        passage_texts.append(passage)
+
+    if not indexed_chunks:
+        raise ValueError(
+            f"All {len(all_chunks)} chunks were below min_chunk_tokens={config.min_chunk_tokens}"
+        )
+
+    matrix = _l2_normalize(resolved_embedder.embed_passages(passage_texts))
+    if matrix.shape[0] != len(indexed_chunks):
+        raise ValueError(
+            f"Embedder returned {matrix.shape[0]} vectors for {len(indexed_chunks)} chunks"
+        )
+    dim = int(matrix.shape[1])
+
+    faiss_index = faiss.IndexFlatIP(dim)
+    faiss_index.add(matrix)
+
+    index_dir.mkdir(parents=True, exist_ok=True)
+    index_path = index_dir / config.index_filename
+    metadata_path = index_dir / config.metadata_filename
+    manifest_path = index_dir / config.manifest_filename
+
+    faiss.write_index(faiss_index, str(index_path))
+    with metadata_path.open("w", encoding="utf-8", newline="\n") as fh:
+        for chunk in indexed_chunks:
+            fh.write(chunk.model_dump_json())
+            fh.write("\n")
+
+    build_seconds = round(time.perf_counter() - started, 3)
+    index_size_bytes = index_path.stat().st_size
+
+    summary = IndexSummary(
+        chunks_path=chunks_path.as_posix(),
+        index_dir=index_dir.as_posix(),
+        model_name=config.model_name,
+        dimension=dim,
+        total_chunks_read=len(all_chunks),
+        indexed_count=len(indexed_chunks),
+        skipped_count=len(skipped_chunks),
+        skipped_chunks=skipped_chunks,
+        max_embedded_tokens=max_embedded_tokens,
+        build_seconds=build_seconds,
+        index_size_bytes=index_size_bytes,
+    )
+    manifest_path.write_text(
+        json.dumps(asdict(summary), indent=2) + "\n", encoding="utf-8"
+    )
+    return summary
+
+
+class DenseIndex:
+    """Loaded FAISS dense index + aligned chunk metadata."""
+
+    def __init__(
+        self,
+        *,
+        faiss_index: faiss.Index,
+        chunks: Sequence[ChunkRecord],
+        config: IndexConfig,
+        embedder: EmbedderProtocol,
+    ) -> None:
+        self._index = faiss_index
+        self._chunks = list(chunks)
+        self._config = config
+        self._embedder = embedder
+
+    def search(self, question: str, *, top_k: int | None = None) -> list[SearchResult]:
+        cleaned = question.strip()
+        if not cleaned:
+            raise ValueError("Question must not be empty")
+        k = top_k if top_k is not None else self._config.default_top_k
+        if k < 1:
+            raise ValueError("top_k must be >= 1")
+        k = min(k, len(self._chunks))
+
+        prefixed_query = f"{self._config.query_instruction}{cleaned}"
+        query_vec = _l2_normalize(self._embedder.embed_query(prefixed_query))
+        scores, indices = self._index.search(query_vec, k)
+
+        results: list[SearchResult] = []
+        for rank, (idx, score) in enumerate(
+            zip(indices[0].tolist(), scores[0].tolist(), strict=True), start=1
+        ):
+            if idx < 0 or idx >= len(self._chunks):
+                continue
+            results.append(
+                SearchResult(rank=rank, score=float(score), chunk=self._chunks[idx])
+            )
+        return results
+
+
+def load_dense_index(
+    config: IndexConfig,
+    *,
+    embedder: EmbedderProtocol | None = None,
+    index_dir_override: Path | None = None,
+) -> DenseIndex:
+    """Load an existing FAISS CPU index and aligned ChunkRecords from disk."""
+    index_dir = (
+        index_dir_override if index_dir_override is not None else Path(config.index_dir)
+    )
+    index_path = index_dir / config.index_filename
+    metadata_path = index_dir / config.metadata_filename
+    if not index_path.is_file():
+        raise FileNotFoundError(f"FAISS index not found: {index_path}")
+    if not metadata_path.is_file():
+        raise FileNotFoundError(f"Index metadata not found: {metadata_path}")
+
+    faiss_index = faiss.read_index(str(index_path))
+    chunks = [
+        ChunkRecord.model_validate_json(line)
+        for line in metadata_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if faiss_index.ntotal != len(chunks):
+        raise ValueError(
+            f"FAISS index count ({faiss_index.ntotal}) != metadata count ({len(chunks)})"
+        )
+    resolved_embedder = embedder if embedder is not None else FastEmbedder(config)
+    return DenseIndex(
+        faiss_index=faiss_index,
+        chunks=chunks,
+        config=config,
+        embedder=resolved_embedder,
+    )
+
+
+def format_search_results(
+    results: Sequence[SearchResult], *, preview_chars: int = 200
+) -> str:
+    """Format top-k results with drug, section, score, and a 200-char text preview."""
+    lines: list[str] = []
+    for item in results:
+        snippet = " ".join(item.chunk.text.split())[:preview_chars]
+        lines.append(
+            f"[{item.rank}] drug={item.chunk.drug} | section={item.chunk.section} | "
+            f"score={item.score:.4f}\n    {snippet}"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build or query the CPU FAISS dense index over chunks.jsonl."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    build_parser = subparsers.add_parser("build", help="Build the FAISS index.")
+    build_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/index.yaml"),
+        help="Path to index YAML configuration file.",
+    )
+
+    search_parser = subparsers.add_parser("search", help="Query the FAISS index.")
+    search_parser.add_argument(
+        "question_pos",
+        nargs="?",
+        default=None,
+        help="Question to search.",
+    )
+    search_parser.add_argument(
+        "--question",
+        dest="question_flag",
+        default=None,
+        help="Question to search (alternative to positional argument).",
+    )
+    search_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/index.yaml"),
+        help="Path to index YAML configuration file.",
+    )
+    search_parser.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="Number of top chunks to display.",
+    )
+
+    args = parser.parse_args(argv)
+    config = load_index_config(args.config)
+
+    if args.command == "build":
+        summary = build_index(config)
+        print(f"Input chunks: {summary.chunks_path} ({summary.total_chunks_read})")
+        print(
+            f"Index written: {summary.index_dir}/{config.index_filename} "
+            f"({summary.indexed_count} vectors, dim={summary.dimension}, "
+            f"{summary.index_size_bytes} bytes, built in {summary.build_seconds:.2f}s)"
+        )
+        print(f"Max embedded tokens (with header): {summary.max_embedded_tokens}")
+        print(
+            f"Skipped heading-only chunks (<{config.min_chunk_tokens} tokens): {summary.skipped_count}"
+        )
+        for skipped in summary.skipped_chunks:
+            print(
+                f"  {skipped.chunk_id} | {skipped.drug} | {skipped.section} | "
+                f"tokens={skipped.token_count} | {skipped.text!r}"
+            )
+        return 0
+
+    question = args.question_flag or args.question_pos
+    if not question:
+        print("Error: provide a question (positional or --question).", file=sys.stderr)
+        return 1
+
+    dense_index = load_dense_index(config)
+    results = dense_index.search(question, top_k=args.top_k)
+    print(f"Question: {question}")
+    print(format_search_results(results, preview_chars=200))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
