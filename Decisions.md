@@ -1,5 +1,11 @@
 # LabelLens decisions
 
+## 2026-12-23: cp1 label selection and parsing
+- 50 drugs, one label per set of active ingredients; eligible labels mention "glycemic control".
+- Order: pinned set_id, preferred brand, NDA/BLA, non-repackager, latest date, label id.
+- Precautions and other safety fields are extracted too, because some older-format labels have no warnings section.
+- Details and known limits: docs/data-quality.md in the repo.
+
 ## 2026-12-22: therapeutic area and checkpoint
 - Therapeutic area confirmed: type 2 diabetes.
 - cp0 (Setup) complete; cp1 (Data) starts.

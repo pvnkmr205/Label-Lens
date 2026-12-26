@@ -333,16 +333,30 @@ def fetch_drug_pages(
             raw_path, meta_path = save_raw_page(drug_dir, page, response.body, meta)
             raw_files.append(_relative_or_str(raw_path, run_dir))
             metadata_files.append(_relative_or_str(meta_path, run_dir))
-            status = "no_results" if total_fetched == 0 else "ok"
-            if total_fetched == 0:
-                total_reported = 0
+            if page > 1:
+                return DrugIngestResult(
+                    drug_name=drug.name,
+                    drug_class=drug.drug_class,
+                    search_query=search_query,
+                    status="error",
+                    records_fetched=total_fetched,
+                    total_reported=total_reported,
+                    pages_saved=len(raw_files),
+                    truncated=truncated,
+                    raw_files=raw_files,
+                    metadata_files=metadata_files,
+                    error=(
+                        f"HTTP 404 on page {page} (skip={skip}) after previous "
+                        f"page(s) for {redacted_url}"
+                    ),
+                )
             return DrugIngestResult(
                 drug_name=drug.name,
                 drug_class=drug.drug_class,
                 search_query=search_query,
-                status=status,
-                records_fetched=total_fetched,
-                total_reported=total_reported,
+                status="no_results",
+                records_fetched=0,
+                total_reported=0,
                 pages_saved=len(raw_files),
                 truncated=truncated,
                 raw_files=raw_files,
@@ -463,6 +477,24 @@ def fetch_drug_pages(
         page += 1
         if config.request_delay_seconds > 0:
             sleep_fn(config.request_delay_seconds)
+
+    if total_reported is not None and total_fetched < total_reported:
+        return DrugIngestResult(
+            drug_name=drug.name,
+            drug_class=drug.drug_class,
+            search_query=search_query,
+            status="error",
+            records_fetched=total_fetched,
+            total_reported=total_reported,
+            pages_saved=len(raw_files),
+            truncated=truncated,
+            raw_files=raw_files,
+            metadata_files=metadata_files,
+            error=(
+                f"Fetched {total_fetched} records, fewer than reported total "
+                f"{total_reported}"
+            ),
+        )
 
     status = "no_results" if total_fetched == 0 else "ok"
     return DrugIngestResult(

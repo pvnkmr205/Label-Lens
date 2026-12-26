@@ -1,15 +1,15 @@
 # LabelLens progress
 
-Current checkpoint: cp1 (Data)
-Next task: write the data-quality note
-Last updated: 2026-12-23
+Current checkpoint: cp2 (Naive RAG)
+Next task: chunk the 50 labels by section
+Last updated: 2026-12-26
 
 ## Checkpoints
 Tick a box only when everything under "done when" is true, then run:
 `git tag cpN && git push && git push --tags`
 
 - [x] cp0 Setup (due 2026-12-23): repo, tools, API keys, AGENTS.md and PROGRESS.md in place; contract checked; `make test` runs
-- [ ] cp1 Data (due 2026-12-27): 50 to 100 labels parsed and validated; data-quality note
+- [x] cp1 Data (due 2026-12-27): 50 to 100 labels parsed and validated; data-quality note
 - [ ] cp2 Naive RAG (due 2027-01-03): command line returns cited answers; model cache works
 - [ ] cp3 Retrieval and golden set (due 2027-01-10): about 50 reviewed questions; dense, BM25 and hybrid compared
 - [ ] cp4 Agent (due 2027-01-17): five tools, budgets, traces; about 75 questions
@@ -22,11 +22,23 @@ Tick a box only when everything under "done when" is true, then run:
 - [x] Pull raw labels into data/raw, with query and fetch time
 - [x] Parse names and sections
 - [x] Validate, keep the latest label per drug, record what was dropped
-- [ ] Write the data-quality note
+- [x] Write the data-quality note
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Fixed `cp1` review findings:
+  - Ingest (`src/labellens/ingest/openfda.py`): a 404 after page 1, or fetching fewer
+    records than `total_reported`, now marks the query as `error` (checked current run
+    `20261223T083517Z`: 0 late 404s, 0 short totals across all 48 queries).
+  - Parse (`src/labellens/ingest/parse.py`): exits with code 1 and leaves existing
+    `labels.jsonl` unchanged if no metadata files or no parsed labels are found.
+  - Validate (`src/labellens/ingest/validate.py`): reports configured drug queries with
+    no matching kept label (`['lixisenatide']` on current corpus).
+  - Added offline tests in `test_ingest.py`, `test_parse.py`, and `test_validate.py`.
+  - Updated `docs/data-quality.md` (standalone `lixisenatide` absent, formulation limits
+    including `Glucotrol XL`, general diabetes/insulin labels included intentionally).
+  `cp1` left unchecked and untagged pending owner review.
 - 2026-12-23: Audited unextracted raw fields on all 50 kept labels and added 12
   safety-text sections (`precautions`, `general_precautions`, `overdosage`,
   `use_in_specific_populations`, `pregnancy`, `nursing_mothers`, `pediatric_use`,

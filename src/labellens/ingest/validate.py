@@ -10,7 +10,12 @@ from dataclasses import dataclass
 from functools import cmp_to_key
 from pathlib import Path
 
-from labellens.ingest.config import PreferredBrandRule, ValidateConfig, load_config
+from labellens.ingest.config import (
+    DrugSpec,
+    PreferredBrandRule,
+    ValidateConfig,
+    load_config,
+)
 from labellens.ingest.parse import LabelRecord
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -40,6 +45,7 @@ class ValidateSummary:
     repackager_kept_rows: list[dict[str, str]]
     preferred_brands_not_found: list[str]
     pinned_set_ids_not_found: list[str]
+    unmatched_drug_queries: list[str]
 
 
 def normalize_ingredient(name: str, salt_suffixes: Sequence[str]) -> str:
@@ -373,9 +379,43 @@ def write_dropped_csv(rows: Sequence[DroppedRow], path: Path) -> None:
             writer.writerow([row.id, row.brand, row.drug, row.reason])
 
 
+def _expected_drug_key(spec: DrugSpec, config: ValidateConfig) -> frozenset[str]:
+    """Derive the expected active-ingredient set from a configured drug query."""
+    terms = spec.generic_name_terms
+    if len(terms) >= 2 and terms[0].strip().lower() == "insulin":
+        substances = [f"{terms[0]} {terms[1]}", *terms[2:]]
+    else:
+        substances = list(terms)
+    return drug_key(
+        substances,
+        salt_suffixes=config.salt_suffixes,
+        inactive_ingredients=config.inactive_ingredients,
+    )
+
+
+def find_unmatched_drug_queries(
+    kept: Sequence[LabelRecord],
+    drugs: Sequence[DrugSpec],
+    config: ValidateConfig,
+) -> list[str]:
+    """Return configured drug query names with no exact match in kept labels."""
+    kept_keys = {
+        drug_key(
+            record.substance_names,
+            salt_suffixes=config.salt_suffixes,
+            inactive_ingredients=config.inactive_ingredients,
+        )
+        for record in kept
+    }
+    return [
+        spec.name for spec in drugs if _expected_drug_key(spec, config) not in kept_keys
+    ]
+
+
 def validate_file(
     config: ValidateConfig,
     *,
+    drugs: Sequence[DrugSpec] = (),
     input_path_override: Path | None = None,
     output_path_override: Path | None = None,
     dropped_path_override: Path | None = None,
@@ -429,6 +469,9 @@ def validate_file(
             repackager_kept_rows.append(row_info)
 
     distinct_drugs_seen = len(kept) + len(no_eligible)
+    unmatched_queries = (
+        find_unmatched_drug_queries(kept, drugs, config) if drugs else []
+    )
     summary = ValidateSummary(
         input_path=input_path.as_posix(),
         output_path=output_path.as_posix(),
@@ -443,6 +486,7 @@ def validate_file(
         repackager_kept_rows=repackager_kept_rows,
         preferred_brands_not_found=preferred_not_found,
         pinned_set_ids_not_found=pinned_not_found,
+        unmatched_drug_queries=unmatched_queries,
     )
     return kept, summary
 
@@ -463,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     if config.validate is None:
         raise ValueError(f"Missing 'validate' section in {args.config}")
 
-    _, summary = validate_file(config.validate)
+    _, summary = validate_file(config.validate, drugs=config.drugs)
 
     print(f"Input: {summary.input_path} ({summary.input_labels} labels)")
     print(f"Corpus written: {summary.output_path} ({summary.kept_labels} drugs kept)")
@@ -494,6 +538,10 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"\nPinned set_ids not found ({len(summary.pinned_set_ids_not_found)}):"
         f" {summary.pinned_set_ids_not_found}"
+    )
+    print(
+        "\nConfigured drug queries with no matching kept label "
+        f"({len(summary.unmatched_drug_queries)}): {summary.unmatched_drug_queries}"
     )
     print("\nDrop counts by reason:")
     for reason, count in summary.drop_counts_by_reason.items():

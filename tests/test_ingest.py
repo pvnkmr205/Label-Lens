@@ -314,3 +314,77 @@ def test_max_skip_sets_truncated_flag(tmp_path: Path):
     assert result.records_fetched == 4
     assert result.pages_saved == 2
     assert result.truncated is True
+    assert result.status == "error"
+    assert report.failed_drugs == ["metformin"]
+
+
+def test_404_after_first_page_marks_query_failed(tmp_path: Path):
+    def handler(url: str, timeout: float) -> HttpResponse:
+        skip = int(_query_param(url, "skip") or "0")
+        if skip == 0:
+            return HttpResponse(
+                200,
+                b'{"meta":{"results":{"skip":0,"limit":2,"total":5}},'
+                b'"results":[{"id":"a"},{"id":"b"}]}',
+            )
+        return HttpResponse(404, b'{"error":{"code":"NOT_FOUND"}}')
+
+    client = FakeHttpClient(handler)
+    data_cfg = DataConfig(
+        openfda=_sample_config(tmp_path, page_size=2),
+        drugs=(DrugSpec("metformin", "biguanide", ("metformin",)),),
+    )
+
+    report = ingest_all(
+        data_cfg,
+        client=client,
+        api_key="",
+        raw_dir_override=tmp_path / "raw",
+        run_id="late404",
+        sleep_fn=lambda _: None,
+    )
+
+    result = report.results[0]
+    assert result.status == "error"
+    assert result.records_fetched == 2
+    assert result.total_reported == 5
+    assert "404" in (result.error or "")
+    assert report.no_results_drugs == []
+    assert report.failed_drugs == ["metformin"]
+
+
+def test_fewer_records_than_reported_total_marks_query_failed(tmp_path: Path):
+    def handler(url: str, timeout: float) -> HttpResponse:
+        skip = int(_query_param(url, "skip") or "0")
+        if skip == 0:
+            return HttpResponse(
+                200,
+                b'{"meta":{"results":{"skip":0,"limit":2,"total":5}},'
+                b'"results":[{"id":"a"},{"id":"b"}]}',
+            )
+        return HttpResponse(
+            200,
+            b'{"meta":{"results":{"skip":2,"limit":2,"total":5}},"results":[]}',
+        )
+
+    client = FakeHttpClient(handler)
+    data_cfg = DataConfig(
+        openfda=_sample_config(tmp_path, page_size=2),
+        drugs=(DrugSpec("metformin", "biguanide", ("metformin",)),),
+    )
+
+    report = ingest_all(
+        data_cfg,
+        client=client,
+        api_key="",
+        raw_dir_override=tmp_path / "raw",
+        run_id="short_total",
+        sleep_fn=lambda _: None,
+    )
+
+    result = report.results[0]
+    assert result.status == "error"
+    assert result.records_fetched == 2
+    assert result.total_reported == 5
+    assert "fewer than reported total" in (result.error or "")
+    assert report.failed_drugs == ["metformin"]

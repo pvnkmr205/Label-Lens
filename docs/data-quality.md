@@ -101,3 +101,17 @@ Every one of the 50 kept labels now has at least one of `warnings_and_cautions`,
 - **`warnings` vs `warnings_and_cautions` vs `precautions`:** Across the 50 kept labels, `0` have both `warnings` and `warnings_and_cautions`, `46` have `warnings_and_cautions` only, `1` (`GLYBURIDE`) has `warnings`, and the 4 older-format labels missing `warnings_and_cautions` (`ACARBOSE`, `GLIPIZIDE + METFORMIN`, `GLYBURIDE`, `MIGLITOL`) all carry `precautions` (`0` missing all three). Similarly, `4` older-format labels lack `use_in_specific_populations` and instead carry `nursing_mothers`/`precautions` subsections. Downstream retrieval should search across these parallel section names.
 - **Bundled diluent brand labels:** Both `INSULIN ASPART` (`Insulin Diluting Medium for NovoLog; NOVOLOG`) and `INSULIN LISPRO` (`...; Sterile Diluent`) list diluent products alongside the active insulin in `brand_names`; `WATER` is ignored during drug grouping.
 - **No non-diabetic indications:** Weight-management-only GLP-1/GIP labels (`WEGOVY`, `Saxenda`, `Zepbound`) are excluded by the `"glycemic control"` eligibility rule.
+- **Standalone `lixisenatide` is absent:** The `lixisenatide` query matches only the fixed-ratio combination `INSULIN GLARGINE + LIXISENATIDE` (`Soliqua 100/33`, `BLA208673`); no standalone `lixisenatide` label exists in the kept corpus (`make validate` reports `['lixisenatide']` as unmatched).
+- **One label per active-ingredient set (formulations not covered):** Multiple release forms, devices, or strengths of the same ingredient set collapse to one label. Notable kept formulations:
+  - `GLIPIZIDE`: extended-release `Glucotrol XL` (`NDA020329`), not immediate-release glipizide.
+  - `METFORMIN`: immediate-release generic (`ANDA205096`, Westminster, pinned), not ER/Glumetza.
+  - `METFORMIN + SITAGLIPTIN`: immediate-release `JANUMET` (`NDA022044`, pinned), not `JANUMET XR`.
+  - `DAPAGLIFLOZIN + METFORMIN`: extended-release `XIGDUO XR` (`NDA205649`).
+  - `EMPAGLIFLOZIN + LINAGLIPTIN + METFORMIN`: extended-release `Trijardy XR` (`NDA212614`).
+  - `CANAGLIFLOZIN + METFORMIN`: combined `INVOKAMET; INVOKAMET XR` label (`NDA204353; NDA205879`).
+  - `EMPAGLIFLOZIN + METFORMIN`: immediate-release `Synjardy` (`NDA206111`), not `Synjardy XR`.
+  - `LINAGLIPTIN + METFORMIN`: immediate-release `Jentadueto` (`NDA201281`), not `Jentadueto XR`.
+  - `EXENATIDE`: twice-daily `Byetta` (`NDA021773`), not weekly `Bydureon`.
+  - `INSULIN HUMAN`: concentrated `Humulin R U-500 KwikPen` (`BLA018780`), not OTC U-100 regular/NPH.
+  - `INSULIN LISPRO`: `Humalog` family including `Sterile Diluent` (`BLA205747; BLA020563`), not `Mix` or `Lyumjev`.
+- **General diabetes labels included on purpose:** Eligibility requires `"glycemic control"` rather than `"type 2"` specifically, so insulin labels and other general diabetes labels (which cover both type 1 and type 2 diabetes) are kept intentionally.

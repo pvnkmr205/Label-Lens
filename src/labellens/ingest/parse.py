@@ -243,6 +243,11 @@ def parse_run(
     )
 
     meta_paths = sorted(run_dir.rglob(parse_config.metadata_glob))
+    if not meta_paths:
+        raise ValueError(
+            f"No metadata files matching '{parse_config.metadata_glob}' "
+            f"found in {run_dir}"
+        )
     records: list[LabelRecord] = []
     seen_ids: set[str] = set()
     failures: list[ParseFailure] = []
@@ -331,6 +336,12 @@ def parse_run(
             seen_ids.add(record.id)
             records.append(record)
 
+    if not records:
+        raise ValueError(
+            f"No labels parsed from {run_dir} "
+            f"({len(failures)} failure(s), {pages_skipped_non_200} non-200 page(s))"
+        )
+
     write_labels_jsonl(records, output_path)
 
     missing_section_counts = {
@@ -391,11 +402,15 @@ def main(argv: list[str] | None = None) -> int:
     if config.parse is None:
         raise ValueError(f"Missing 'parse' section in {args.config}")
 
-    _, summary = parse_run(
-        config.parse,
-        run_dir_override=args.run_dir,
-        base_dir=Path.cwd(),
-    )
+    try:
+        _, summary = parse_run(
+            config.parse,
+            run_dir_override=args.run_dir,
+            base_dir=Path.cwd(),
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     print(f"Run directory: {summary.run_dir}")
     print(f"Output written: {summary.output_path}")

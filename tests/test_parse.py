@@ -12,6 +12,7 @@ from labellens.ingest.parse import (
     parse_raw_label,
     parse_run,
 )
+from labellens.ingest.parse import main as parse_main
 
 SECTIONS = (
     "boxed_warning",
@@ -227,3 +228,62 @@ def test_parse_run_dedupes_by_id_keeps_duplicate_drugs_and_logs_failures(
     parsed_back = [LabelRecord.model_validate_json(line) for line in lines]
     assert [r.id for r in parsed_back] == ["id-a", "id-a-dup-drug", "id-combo"]
     assert all(r.raw_file_path.startswith("run/") for r in records)
+
+
+def test_parse_errors_and_preserves_output_when_no_metadata_or_no_labels(
+    tmp_path: Path,
+):
+    sentinel = '{"id":"existing"}\n'
+    output_path = tmp_path / "labels.jsonl"
+    output_path.write_text(sentinel, encoding="utf-8")
+
+    empty_run = tmp_path / "empty_run"
+    empty_run.mkdir()
+    cfg_path = tmp_path / "data.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "openfda:",
+                '  base_url: "https://api.fda.gov/drug/label.json"',
+                '  api_key_env: "OPENFDA_API_KEY"',
+                '  env_file: ".env"',
+                '  product_type_field: "openfda.product_type.exact"',
+                '  product_type_value: "HUMAN PRESCRIPTION DRUG"',
+                '  generic_name_field: "openfda.generic_name"',
+                "  page_size: 10",
+                "  max_skip: 100",
+                "  timeout_seconds: 10",
+                "  request_delay_seconds: 0",
+                "  max_retries: 0",
+                "  retry_backoff_seconds: 0",
+                f'  raw_dir: "{tmp_path.as_posix()}"',
+                '  source_subdir: "openfda"',
+                '  manifest_filename: "manifest.json"',
+                "parse:",
+                f'  run_dir: "{empty_run.as_posix()}"',
+                f'  output_path: "{output_path.as_posix()}"',
+                '  metadata_glob: "*.meta.json"',
+                "  sections:",
+                '    - "indications_and_usage"',
+                "drugs:",
+                '  - name: "metformin"',
+                '    class: "biguanide"',
+                '    generic_name_terms: ["metformin"]',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert parse_main(["--config", str(cfg_path)]) == 1
+    assert output_path.read_text(encoding="utf-8") == sentinel
+
+    no_labels_run = tmp_path / "no_labels_run"
+    _write_fake_page(
+        no_labels_run / "only_404",
+        1,
+        query="q1",
+        status_code=404,
+        payload={"error": {"code": "NOT_FOUND"}},
+    )
+    assert parse_main(["--config", str(cfg_path), "--run-dir", str(no_labels_run)]) == 1
+    assert output_path.read_text(encoding="utf-8") == sentinel

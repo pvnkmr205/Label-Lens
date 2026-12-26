@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from labellens.ingest import ValidateConfig, load_config
+from labellens.ingest import DrugSpec, ValidateConfig, load_config
 from labellens.ingest.config import PreferredBrandRule
 from labellens.ingest.parse import LabelRecord
 from labellens.ingest.validate import (
@@ -395,6 +395,39 @@ def test_repo_config_has_repackagers_and_preferred_brands():
         "METFORMIN + SITAGLIPTIN": "d19c7ed0-ad5c-426e-b2df-722508f97d67",
         "METFORMIN": "583dac53-65e7-4710-912a-ecd89d07ad03",
     }
+
+
+def test_validate_file_reports_unmatched_drug_queries(tmp_path: Path):
+    cfg = _cfg()
+    inp = tmp_path / "labels.jsonl"
+    out = tmp_path / "corpus.jsonl"
+    drop = tmp_path / "dropped.csv"
+
+    soliqua = _label(
+        "sol1",
+        substances=["INSULIN GLARGINE", "LIXISENATIDE"],
+        brands=["Soliqua 100/33"],
+        apps=["BLA208673"],
+        indications=["Improve glycemic control."],
+    )
+    inp.write_text(soliqua.model_dump_json() + "\n", encoding="utf-8")
+
+    drugs = (
+        DrugSpec(
+            "insulin_glargine_lixisenatide",
+            "combination",
+            ("insulin", "glargine", "lixisenatide"),
+        ),
+        DrugSpec("lixisenatide", "glp1", ("lixisenatide",)),
+    )
+    _, summary = validate_file(
+        cfg,
+        drugs=drugs,
+        input_path_override=inp,
+        output_path_override=out,
+        dropped_path_override=drop,
+    )
+    assert summary.unmatched_drug_queries == ["lixisenatide"]
 
 
 def test_no_eligible_label_and_water_only_and_output_files(tmp_path: Path):
