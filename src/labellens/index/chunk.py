@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -40,6 +41,10 @@ class ChunkConfig:
     max_tokens: int
     overlap_tokens: int
     special_tokens_overhead: int
+    section_dedupe_children: dict[str, tuple[str, ...]] | None = None
+
+
+_NON_WS_RE = re.compile(r"\S+")
 
 
 class ChunkRecord(BaseModel):
@@ -117,6 +122,29 @@ def load_chunk_config(path: Path) -> ChunkConfig:
             "chunk.overlap_tokens must be >= 0 and < (max_tokens - special_tokens_overhead)"
         )
 
+    section_dedupe_children: dict[str, tuple[str, ...]] = {}
+    if "section_dedupe_children" in cfg and cfg["section_dedupe_children"] is not None:
+        dedupe_raw = _require_mapping(
+            cfg["section_dedupe_children"], "chunk.section_dedupe_children"
+        )
+        for parent_name, children_raw in dedupe_raw.items():
+            if not isinstance(parent_name, str) or not parent_name.strip():
+                raise ValueError(
+                    "Keys in 'chunk.section_dedupe_children' must be non-empty str"
+                )
+            if (
+                not isinstance(children_raw, list)
+                or not children_raw
+                or not all(isinstance(c, str) and c.strip() for c in children_raw)
+            ):
+                raise ValueError(
+                    "Values in 'chunk.section_dedupe_children' must be non-empty "
+                    f"string lists (got invalid value for '{parent_name}')"
+                )
+            section_dedupe_children[parent_name.strip()] = tuple(
+                c.strip() for c in children_raw
+            )
+
     return ChunkConfig(
         data_config_path=_require_str(cfg, "data_config_path", "chunk"),
         input_path=_require_str(cfg, "input_path", "chunk"),
@@ -127,6 +155,7 @@ def load_chunk_config(path: Path) -> ChunkConfig:
         max_tokens=max_tokens,
         overlap_tokens=overlap_tokens,
         special_tokens_overhead=overhead,
+        section_dedupe_children=section_dedupe_children,
     )
 
 
@@ -268,6 +297,78 @@ def _load_source_url(raw_file_path: str, cache: dict[str, str]) -> str:
     return source_url
 
 
+def strip_repeated_child_spans(
+    parent_text: str, child_texts: Sequence[str]
+) -> list[str]:
+    """Remove word-aligned spans matching any child text (ignoring whitespace).
+
+    Returns contiguous verbatim slices of `parent_text` that are not covered
+    by any child text. Unique parent text is never dropped.
+    """
+    words = list(_NON_WS_RE.finditer(parent_text))
+    if not words:
+        return []
+    if not child_texts:
+        stripped = parent_text.strip()
+        return [stripped] if stripped else []
+
+    norm_parts: list[str] = []
+    word_char_starts: list[int] = []
+    cursor = 0
+    for match in words:
+        token = match.group(0)
+        word_char_starts.append(cursor)
+        norm_parts.append(token)
+        cursor += len(token) + 1
+    norm_parent = " ".join(norm_parts)
+    start_to_word_idx = {pos: idx for idx, pos in enumerate(word_char_starts)}
+    word_char_ends = [
+        start + len(match.group(0))
+        for start, match in zip(word_char_starts, words, strict=True)
+    ]
+    end_to_word_idx = {pos: idx for idx, pos in enumerate(word_char_ends)}
+
+    covered = [False] * len(words)
+    for child in child_texts:
+        child_norm = " ".join(child.split())
+        if not child_norm:
+            continue
+        search_from = 0
+        while True:
+            idx = norm_parent.find(child_norm, search_from)
+            if idx == -1:
+                break
+            end_idx = idx + len(child_norm)
+            start_word = start_to_word_idx.get(idx)
+            end_word = end_to_word_idx.get(end_idx)
+            if start_word is not None and end_word is not None:
+                for w in range(start_word, end_word + 1):
+                    covered[w] = True
+            search_from = idx + 1
+
+    if all(covered):
+        return []
+    if not any(covered):
+        stripped = parent_text.strip()
+        return [stripped] if stripped else []
+
+    slices: list[str] = []
+    run_start: int | None = None
+    for idx, is_covered in enumerate(covered):
+        if not is_covered and run_start is None:
+            run_start = idx
+        elif is_covered and run_start is not None:
+            span = parent_text[words[run_start].start() : words[idx - 1].end()].strip()
+            if span:
+                slices.append(span)
+            run_start = None
+    if run_start is not None:
+        span = parent_text[words[run_start].start() : words[-1].end()].strip()
+        if span:
+            slices.append(span)
+    return slices
+
+
 def chunk_label(
     record: LabelRecord,
     *,
@@ -277,43 +378,54 @@ def chunk_label(
     max_tokens: int,
     overlap_tokens: int,
     special_tokens_overhead: int = 2,
+    section_dedupe_children: Mapping[str, Sequence[str]] | None = None,
 ) -> list[ChunkRecord]:
     """Chunk one label section by section without joining across sections."""
     brand = "; ".join(record.brand_names)
+    dedupe_map = section_dedupe_children or {}
     chunks: list[ChunkRecord] = []
 
     for section, parts in record.sections.items():
         if not parts:
             continue
+        # Always match against the original un-stripped child section texts.
+        child_texts: list[str] = []
+        for child_section in dedupe_map.get(section, ()):
+            child_texts.extend(record.sections.get(child_section, ()))
+
         section_chunk_idx = 0
         for part in parts:
             if not part.strip():
                 continue
-            pieces = split_text_by_tokens(
-                part,
-                tokenizer,
-                max_tokens=max_tokens,
-                overlap_tokens=overlap_tokens,
-                special_tokens_overhead=special_tokens_overhead,
+            deduped_parts = (
+                strip_repeated_child_spans(part, child_texts) if child_texts else [part]
             )
-            for piece_text, token_count in pieces:
-                chunk_id = f"{record.id}:{section}:{section_chunk_idx:04d}"
-                chunks.append(
-                    ChunkRecord(
-                        chunk_id=chunk_id,
-                        drug=drug_name,
-                        brand=brand,
-                        section=section,
-                        label_id=record.id,
-                        set_id=record.set_id,
-                        effective_time=record.effective_time,
-                        source_url=source_url,
-                        chunk_index=section_chunk_idx,
-                        token_count=token_count,
-                        text=piece_text,
-                    )
+            for deduped_part in deduped_parts:
+                pieces = split_text_by_tokens(
+                    deduped_part,
+                    tokenizer,
+                    max_tokens=max_tokens,
+                    overlap_tokens=overlap_tokens,
+                    special_tokens_overhead=special_tokens_overhead,
                 )
-                section_chunk_idx += 1
+                for piece_text, token_count in pieces:
+                    chunk_id = f"{record.id}:{section}:{section_chunk_idx:04d}"
+                    chunks.append(
+                        ChunkRecord(
+                            chunk_id=chunk_id,
+                            drug=drug_name,
+                            brand=brand,
+                            section=section,
+                            label_id=record.id,
+                            set_id=record.set_id,
+                            effective_time=record.effective_time,
+                            source_url=source_url,
+                            chunk_index=section_chunk_idx,
+                            token_count=token_count,
+                            text=piece_text,
+                        )
+                    )
+                    section_chunk_idx += 1
 
     return chunks
 
@@ -383,6 +495,7 @@ def chunk_corpus(
                 max_tokens=chunk_config.max_tokens,
                 overlap_tokens=chunk_config.overlap_tokens,
                 special_tokens_overhead=chunk_config.special_tokens_overhead,
+                section_dedupe_children=chunk_config.section_dedupe_children,
             )
         )
 

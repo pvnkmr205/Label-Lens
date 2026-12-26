@@ -27,6 +27,17 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Measured and removed verbatim cross-section duplicates (ignoring
+  whitespace) during chunking only (`data/raw` and `corpus.jsonl` unchanged). Added
+  `section_dedupe_children` in `configs/index.yaml` (`use_in_specific_populations`,
+  `pregnancy`, and `precautions` -> more specific child sections),
+  `strip_repeated_child_spans` in `src/labellens/index/chunk.py`, and offline tests in
+  `tests/test_chunk.py`. Reran `make chunk`: 1,655 -> 1,568 chunks (-87 net:
+  `use_in_specific_populations` 233 -> 149, `precautions` 22 -> 18, `pregnancy`
+  105 -> 106 after splitting around `risks`). Token range: 3–450 (median 447); 17 tiny
+  heading-only remainder chunks (`<15` tokens) kept so zero unique text is lost.
+  Verified 0 lost words across all 50 labels; `make test` passes (44 passed, ruff
+  clean). Next: cp2, embed and index chunks locally with bge-small.
 - 2026-12-26: Implemented section-aware token chunking in `src/labellens/index/chunk.py`
   with settings in `configs/index.yaml` (`BAAI/bge-small-en-v1.5` tokenizer,
   `max_tokens: 450`, `overlap_tokens: 60`, `special_tokens_overhead: 2`,

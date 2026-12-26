@@ -14,6 +14,7 @@ from labellens.index.chunk import (
     chunk_label,
     load_chunk_config,
     split_text_by_tokens,
+    strip_repeated_child_spans,
 )
 from labellens.ingest.parse import LabelRecord
 
@@ -245,3 +246,65 @@ def test_chunk_corpus_isolates_labels_and_writes_jsonl(tmp_path: Path):
         "l2:indications_and_usage:0000",
     ]
     assert loaded[0].source_url == "https://api.fda.gov/drug/label.json?search=ok"
+
+
+def test_strip_repeated_child_spans_ignores_whitespace_and_keeps_unique_text():
+    parent = (
+        "8 USE IN SPECIFIC POPULATIONS\n"
+        "8.1  Pregnancy\tRisk summary text.\n"
+        "8.2 Lactation Unique lactation guidance.\n"
+        "8.4 Pediatric Use Not established."
+    )
+    children = [
+        "8.1 Pregnancy Risk summary text.",
+        "8.4 Pediatric Use   Not   established.",
+    ]
+    kept = strip_repeated_child_spans(parent, children)
+    assert kept == [
+        "8 USE IN SPECIFIC POPULATIONS",
+        "8.2 Lactation Unique lactation guidance.",
+    ]
+
+
+def test_strip_repeated_child_spans_does_not_match_partial_words():
+    parent = "prefix alphabeta suffix"
+    assert strip_repeated_child_spans(parent, ["alpha"]) == [parent]
+
+
+def test_chunk_label_dedupes_nested_sections_without_losing_text():
+    tok = FakeTokenizer()
+    record = _label(
+        "nested-1",
+        raw_file_path="data/raw/x/page_0001.json",
+        sections={
+            "use_in_specific_populations": [
+                "8.1 Pregnancy Header. Risk details. 8.2 Lactation Unique."
+            ],
+            "pregnancy": ["8.1 Pregnancy Header. Risk details."],
+            "risks": ["Risk details."],
+        },
+    )
+    dedupe = {
+        "use_in_specific_populations": ("pregnancy", "risks"),
+        "pregnancy": ("risks",),
+    }
+    chunks = chunk_label(
+        record,
+        drug_name="TEST",
+        source_url="https://api.fda.gov/drug/label.json",
+        tokenizer=tok,
+        max_tokens=50,
+        overlap_tokens=5,
+        section_dedupe_children=dedupe,
+    )
+    by_section = {c.section: c.text for c in chunks}
+    assert by_section["risks"] == "Risk details."
+    assert by_section["pregnancy"] == "8.1 Pregnancy Header."
+    assert by_section["use_in_specific_populations"] == "8.2 Lactation Unique."
+
+
+def test_repo_chunk_config_includes_section_dedupe_rules():
+    cfg = load_chunk_config(Path("configs/index.yaml"))
+    assert cfg.section_dedupe_children is not None
+    assert "pregnancy" in cfg.section_dedupe_children["use_in_specific_populations"]
+    assert "general_precautions" in cfg.section_dedupe_children["precautions"]

@@ -10,3 +10,28 @@ chunk:
   max_tokens: 450
   overlap_tokens: 60
   special_tokens_overhead: 2
+  # Drop verbatim repeated text (ignoring whitespace) from parent sections when
+  # the same text already appears in a more specific child section of the same
+  # label. Text unique to the parent section is always kept.
+  section_dedupe_children:
+    use_in_specific_populations:
+      - "pregnancy"
+      - "pediatric_use"
+      - "geriatric_use"
+      - "nursing_mothers"
+      - "labor_and_delivery"
+      - "risks"
+      - "teratogenic_effects"
+      - "nonteratogenic_effects"
+    pregnancy:
+      - "teratogenic_effects"
+      - "nonteratogenic_effects"
+      - "risks"
+    precautions:
+      - "general_precautions"
+      - "pregnancy"
+      - "nursing_mothers"
+      - "pediatric_use"
+      - "geriatric_use"
+      - "teratogenic_effects"
+      - "nonteratogenic_effects"
