@@ -1,0 +1,12 @@
+chunk:
+  data_config_path: "configs/data.yaml"
+  input_path: "data/processed/corpus.jsonl"
+  output_path: "data/processed/chunks.jsonl"
+  tokenizer_name: "BAAI/bge-small-en-v1.5"
+  tokenizer_cache_dir: ".cache/tokenizers"
+  model_max_tokens: 512
+  # Headroom below 512 ensures [CLS]/[SEP] special tokens (and any future
+  # metadata prefix) fit inside bge-small's input limit.
+  max_tokens: 450
+  overlap_tokens: 60
+  special_tokens_overhead: 2

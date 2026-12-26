@@ -1,4 +1,4 @@
-.PHONY: test ingest parse validate
+.PHONY: test ingest parse validate chunk
 
 ingest:
 	uv run python -m labellens.ingest --config configs/data.yaml
@@ -8,6 +8,9 @@ parse:
 
 validate:
 	uv run python -m labellens.ingest.validate --config configs/data.yaml
+
+chunk:
+	uv run python -m labellens.index.chunk --config configs/index.yaml
 
 test:
 	uv run pytest

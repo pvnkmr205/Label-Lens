@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp2 (Naive RAG)
-Next task: chunk the 50 labels by section
+Next task: embed and index chunks.jsonl locally with bge-small
 Last updated: 2026-12-26
 
 ## Checkpoints
@@ -18,15 +18,24 @@ Tick a box only when everything under "done when" is true, then run:
 - [ ] cp7 Product (due 2027-02-07): API, interface, Docker, CI, live link or recorded demo
 - [ ] cp8 Polish (due 2027-02-14): README, DECISIONS.md, diagram, write-up
 
-## Current tasks (cp1)
-- [x] Pull raw labels into data/raw, with query and fetch time
-- [x] Parse names and sections
-- [x] Validate, keep the latest label per drug, record what was dropped
-- [x] Write the data-quality note
+## Current tasks (cp2)
+- [x] Chunk the 50 labels by section for bge-small
+- [ ] Embed and index chunks with bge-small
+- [ ] Implement single LLM client in src/labellens/llm with disk cache
+- [ ] Build CLI that returns cited answers
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Implemented section-aware token chunking in `src/labellens/index/chunk.py`
+  with settings in `configs/index.yaml` (`BAAI/bge-small-en-v1.5` tokenizer,
+  `max_tokens: 450`, `overlap_tokens: 60`, `special_tokens_overhead: 2`,
+  `model_max_tokens: 512`), pinned `tokenizers<1` (0.23.3 — 1.0.1 dropped `.offsets`),
+  added `make chunk`, and added offline tests in `tests/test_chunk.py`. Ran `make chunk`
+  on `data/processed/corpus.jsonl` -> `data/processed/chunks.jsonl`: 1,655 verbatim
+  chunks from 50 labels, token length range 15–450 (median 449, incl. special tokens),
+  unique stable `chunk_id`s, all source URLs present with no API key. Next: cp2, embed
+  and index chunks locally with bge-small.
 - 2026-12-26: Fixed `cp1` review findings:
   - Ingest (`src/labellens/ingest/openfda.py`): a 404 after page 1, or fetching fewer
     records than `total_reported`, now marks the query as `error` (checked current run
