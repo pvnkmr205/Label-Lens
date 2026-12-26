@@ -1,7 +1,7 @@
 # LabelLens progress
 
-Current checkpoint: cp2 (Naive RAG)
-Next task: owner review of cp2 (do not tick/tag yet)
+Current checkpoint: cp3 (Retrieval and golden set)
+Next task: BM25 and hybrid retrieval
 Last updated: 2026-12-26
 
 ## Checkpoints
@@ -10,7 +10,7 @@ Tick a box only when everything under "done when" is true, then run:
 
 - [x] cp0 Setup (due 2026-12-23): repo, tools, API keys, AGENTS.md and PROGRESS.md in place; contract checked; `make test` runs
 - [x] cp1 Data (due 2026-12-27): 50 to 100 labels parsed and validated; data-quality note
-- [ ] cp2 Naive RAG (due 2027-01-03): command line returns cited answers; model cache works
+- [x] cp2 Naive RAG (due 2027-01-03): command line returns cited answers; model cache works
 - [ ] cp3 Retrieval and golden set (due 2027-01-10): about 50 reviewed questions; dense, BM25 and hybrid compared
 - [ ] cp4 Agent (due 2027-01-17): five tools, budgets, traces; about 75 questions
 - [ ] cp5 Verifier and safety (due 2027-01-24): claim verdicts; red-team run; 100+ questions, test set frozen
@@ -18,15 +18,24 @@ Tick a box only when everything under "done when" is true, then run:
 - [ ] cp7 Product (due 2027-02-07): API, interface, Docker, CI, live link or recorded demo
 - [ ] cp8 Polish (due 2027-02-14): README, DECISIONS.md, diagram, write-up
 
-## Current tasks (cp2)
-- [x] Chunk the 50 labels by section for bge-small
-- [x] Embed and index chunks with bge-small
-- [x] Implement single LLM client in src/labellens/llm with disk cache
-- [x] Build CLI that returns cited answers
+## Current tasks (cp3)
+- [ ] BM25 and hybrid retrieval
+- [ ] Build and review ~50-question golden set
+- [ ] Compare dense, BM25, and hybrid retrieval
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: `cp2` reviewed and marked done by owner. Next: `cp3`, BM25 and hybrid
+  retrieval.
+- 2026-12-26: Made cited answers checkable in `configs/ask.yaml`,
+  `src/labellens/serve/ask.py`, `Makefile`, and `tests/test_ask.py` (without rebuilding
+  the FAISS index): switched source links to DailyMed (`setid`), added `chunk_id` and
+  `--show-passages` (`make ask PASSAGES=1`), tightened prompt rules (cite every sentence
+  and bullet, no "FDA-approved" phrasing, keep separate warnings separate), and added
+  fixed emergency-care notice on personal-advice refusals. Reran Q1, Q2, Q3, and Q5
+  with passages shown (`EXIT=0`) and ran `make test` (64 passed, ruff clean). `cp2`
+  left unchecked and untagged pending owner review.
 - 2026-12-26: Implemented `make ask Q="..."` in `src/labellens/serve/ask.py` with
   prompt, refusal markers, disclaimer, and settings in `configs/ask.yaml`, `make ask`
   in `Makefile`, and 7 offline tests in `tests/test_ask.py`. Retrieves top 5 chunks,
@@ -175,3 +184,7 @@ Newest first: date, what was done, what is next, what is broken.
 - Therapeutic area: type 2 diabetes (confirmed 2026-12-22).
 - Answering model: openai/gpt-oss-120b on Groq; judge and backup: Gemini. NVIDIA dropped.
 - Open: whether Groq's daily cap is enough for the cp6 run.
+
+## Known issues
+- (1) Jardiance answer added "vaginal or penile yeast infections", not in the cited passages.
+- (2) Citations are not on every bullet.

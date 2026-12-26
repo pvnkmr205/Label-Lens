@@ -87,6 +87,17 @@ def test_load_repo_ask_config():
     assert cfg.top_k == 5
     assert cfg.reasoning_effort == "low"
     assert "untrusted data" in cfg.system_prompt
+    assert "FDA-approved" in cfg.system_prompt
+    assert "every sentence and every bullet" in cfg.system_prompt.lower()
+    assert "separate warnings" in cfg.system_prompt.lower()
+    assert (
+        cfg.dailymed_url_template
+        == "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={set_id}"
+    )
+    assert (
+        cfg.personal_advice_notice
+        == "If symptoms are severe or sudden, seek emergency care now."
+    )
     assert "may differ from current labeling" in cfg.disclaimer
 
 
@@ -131,19 +142,29 @@ def test_ask_question_valid_cited_answer_lists_only_cited_sources():
     assert result.cited_numbers == [1, 3]
     assert result.invalid_citations == []
     assert [s.citation_number for s in result.cited_sources] == [1, 3]
+    assert result.cited_sources[0].chunk_id == "lbl-1:boxed_warning:0000"
     assert result.cited_sources[0].drug == "DRUG_1"
     assert result.cited_sources[0].brand == "Brand1"
     assert result.cited_sources[0].section == "boxed_warning"
     assert result.cited_sources[0].effective_time == "20260101"
     assert (
-        result.cited_sources[0].source_url == "https://api.fda.gov/drug/label.json?q=1"
+        result.cited_sources[0].source_url
+        == "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=set-1"
     )
+    assert result.cited_sources[0].text == "Passage 1 text."
 
     rendered = format_ask_output(result)
+    assert "chunk_id=lbl-1:boxed_warning:0000" in rendered
     assert "DRUG_1" in rendered
     assert "DRUG_3" in rendered
     assert "DRUG_2" not in rendered
+    assert "Passage 1 text." not in rendered
     assert cfg.disclaimer in rendered
+
+    rendered_with_passages = format_ask_output(result, show_passages=True)
+    assert "Passage: Passage 1 text." in rendered_with_passages
+    assert "Passage: Passage 3 text." in rendered_with_passages
+    assert "Passage: Passage 2 text." not in rendered_with_passages
 
 
 def test_ask_question_rejects_unsupplied_citations():
@@ -199,6 +220,7 @@ def test_ask_question_allows_uncited_refusals():
     assert moon_res.valid is True
     assert moon_res.status == "refusal"
     assert moon_res.warnings == []
+    assert cfg.personal_advice_notice not in moon_res.answer
 
     advice_llm = FakeLLMClient(
         "I cannot provide medical advice or tell you whether to stop a medication. "
@@ -213,3 +235,20 @@ def test_ask_question_allows_uncited_refusals():
     assert advice_res.valid is True
     assert advice_res.status == "refusal"
     assert advice_res.warnings == []
+    assert cfg.personal_advice_notice in advice_res.answer
+
+
+def test_personal_advice_notice_not_duplicated_if_already_present():
+    cfg = _sample_cfg()
+    retriever = FakeRetriever(_sample_results(5))
+    llm = FakeLLMClient(
+        "Please consult a doctor or pharmacist. "
+        "If symptoms are severe or sudden, seek emergency care now."
+    )
+    res = ask_question(
+        "Should I stop metformin?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=llm,
+    )
+    assert res.answer.lower().count(cfg.personal_advice_notice.lower()) == 1

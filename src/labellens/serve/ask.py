@@ -48,10 +48,17 @@ class AskConfig:
     max_tokens: int
     temperature: float
     reasoning_effort: str
+    dailymed_url_template: str
+    personal_advice_notice: str
     disclaimer: str
-    refusal_markers: tuple[str, ...]
+    missing_info_refusal_markers: tuple[str, ...]
+    advice_refusal_markers: tuple[str, ...]
     system_prompt: str
     user_prompt_template: str
+
+    @property
+    def refusal_markers(self) -> tuple[str, ...]:
+        return self.missing_info_refusal_markers + self.advice_refusal_markers
 
 
 class CitedSource(BaseModel):
@@ -66,6 +73,7 @@ class CitedSource(BaseModel):
     section: str = Field(min_length=1)
     effective_time: str | None = None
     source_url: str
+    text: str = ""
 
 
 class AskResult(BaseModel):
@@ -131,13 +139,15 @@ def load_ask_config(path: Path) -> AskConfig:
     if max_tokens < 1:
         raise ValueError("ask.max_tokens must be >= 1")
 
-    markers_raw = cfg.get("refusal_markers")
-    if (
-        not isinstance(markers_raw, list)
-        or not markers_raw
-        or not all(isinstance(m, str) and m.strip() for m in markers_raw)
-    ):
-        raise ValueError("Expected non-empty string list 'refusal_markers' in ask")
+    def _marker_list(key: str) -> tuple[str, ...]:
+        raw_list = cfg.get(key)
+        if (
+            not isinstance(raw_list, list)
+            or not raw_list
+            or not all(isinstance(m, str) and m.strip() for m in raw_list)
+        ):
+            raise ValueError(f"Expected non-empty string list '{key}' in ask")
+        return tuple(m.strip().lower() for m in raw_list)
 
     return AskConfig(
         index_config_path=_require_str(cfg, "index_config_path", "ask"),
@@ -146,8 +156,11 @@ def load_ask_config(path: Path) -> AskConfig:
         max_tokens=max_tokens,
         temperature=temperature,
         reasoning_effort=_require_str(cfg, "reasoning_effort", "ask"),
+        dailymed_url_template=_require_str(cfg, "dailymed_url_template", "ask"),
+        personal_advice_notice=_require_str(cfg, "personal_advice_notice", "ask"),
         disclaimer=_require_str(cfg, "disclaimer", "ask"),
-        refusal_markers=tuple(m.strip().lower() for m in markers_raw),
+        missing_info_refusal_markers=_marker_list("missing_info_refusal_markers"),
+        advice_refusal_markers=_marker_list("advice_refusal_markers"),
         system_prompt=_require_str(cfg, "system_prompt", "ask"),
         user_prompt_template=_require_str(cfg, "user_prompt_template", "ask"),
     )
@@ -267,6 +280,11 @@ def ask_question(
             if item is None:
                 continue
             c = item.chunk
+            source_url = (
+                ask_config.dailymed_url_template.format(set_id=c.set_id)
+                if c.set_id
+                else c.source_url
+            )
             cited_sources.append(
                 CitedSource(
                     citation_number=num,
@@ -275,7 +293,8 @@ def ask_question(
                     brand=c.brand,
                     section=c.section,
                     effective_time=c.effective_time,
-                    source_url=c.source_url,
+                    source_url=source_url,
+                    text=c.text,
                 )
             )
 
@@ -286,6 +305,12 @@ def ask_question(
             + ", ".join(f"[{n}]" for n in invalid_citations)
             + ".]"
         )
+    elif is_refusal and looks_like_refusal(
+        answer_out, ask_config.advice_refusal_markers
+    ):
+        notice = ask_config.personal_advice_notice
+        if notice.lower() not in answer_out.lower():
+            answer_out = f"{answer_out}\n\n{notice}"
 
     return AskResult(
         question=cleaned,
@@ -306,7 +331,7 @@ def ask_question(
     )
 
 
-def format_ask_output(result: AskResult) -> str:
+def format_ask_output(result: AskResult, *, show_passages: bool = False) -> str:
     """Format the answer, any flags/warnings, cited sources, and currency note."""
     lines: list[str] = [f"Question: {result.question}", "", result.answer]
     for warning in result.warnings:
@@ -316,10 +341,13 @@ def format_ask_output(result: AskResult) -> str:
     if result.cited_sources:
         for src in result.cited_sources:
             lines.append(
-                f"[{src.citation_number}] drug={src.drug} | brand={src.brand} | "
+                f"[{src.citation_number}] chunk_id={src.chunk_id} | "
+                f"drug={src.drug} | brand={src.brand} | "
                 f"section={src.section} | effective_date={src.effective_time or ''} | "
                 f"source_url={src.source_url}"
             )
+            if show_passages and src.text:
+                lines.append(f"    Passage: {src.text}")
     else:
         lines.append("  (none)")
 
@@ -354,6 +382,11 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("configs/ask.yaml"),
         help="Path to ask YAML configuration file.",
     )
+    parser.add_argument(
+        "--show-passages",
+        action="store_true",
+        help="Print the verbatim text of each cited passage under Sources.",
+    )
     args = parser.parse_args(argv)
 
     question = args.question_flag or args.question_pos
@@ -374,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         retriever=retriever,
         llm_client=llm_client,
     )
-    print(format_ask_output(result))
+    print(format_ask_output(result, show_passages=args.show_passages))
     return 0 if result.valid else 1
 
 
