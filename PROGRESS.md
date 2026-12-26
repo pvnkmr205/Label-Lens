@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp2 (Naive RAG)
-Next task: build CLI that returns cited answers
+Next task: owner review of cp2 (do not tick/tag yet)
 Last updated: 2026-12-26
 
 ## Checkpoints
@@ -22,11 +22,20 @@ Tick a box only when everything under "done when" is true, then run:
 - [x] Chunk the 50 labels by section for bge-small
 - [x] Embed and index chunks with bge-small
 - [x] Implement single LLM client in src/labellens/llm with disk cache
-- [ ] Build CLI that returns cited answers
+- [x] Build CLI that returns cited answers
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Implemented `make ask Q="..."` in `src/labellens/serve/ask.py` with
+  prompt, refusal markers, disclaimer, and settings in `configs/ask.yaml`, `make ask`
+  in `Makefile`, and 7 offline tests in `tests/test_ask.py`. Retrieves top 5 chunks,
+  wraps question and passages in XML data tags as untrusted data, calls `LLMClient`
+  once, rejects unsupplied citation numbers, flags uncited non-refusals, prints cited
+  source details and currency note, and normalizes GPT-OSS fullwidth `【n】` brackets to
+  `[n]`. Verified all 5 live questions via `make ask` (Q1–Q3 cited `EXIT=0`, Q4–Q5
+  refusal `EXIT=0`; Q5 hit transient 429 and recovered on retry). `cp2` left unchecked
+  and untagged pending owner review.
 - 2026-12-26: Reran the two-call live Groq smoke test (`openai/gpt-oss-120b`,
   `reasoning_effort="low"`, `max_tokens=200`) after project-level model enablement. Both
   calls returned `'OK'` (`prompt_tokens=78`, `completion_tokens=24`, `total_tokens=102`);
