@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp2 (Naive RAG)
-Next task: implement single LLM client in src/labellens/llm with disk cache
+Next task: build CLI that returns cited answers
 Last updated: 2026-12-26
 
 ## Checkpoints
@@ -21,12 +21,29 @@ Tick a box only when everything under "done when" is true, then run:
 ## Current tasks (cp2)
 - [x] Chunk the 50 labels by section for bge-small
 - [x] Embed and index chunks with bge-small
-- [ ] Implement single LLM client in src/labellens/llm with disk cache
+- [x] Implement single LLM client in src/labellens/llm with disk cache
 - [ ] Build CLI that returns cited answers
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-26: Reran the two-call live Groq smoke test (`openai/gpt-oss-120b`,
+  `reasoning_effort="low"`, `max_tokens=200`) after project-level model enablement. Both
+  calls returned `'OK'` (`prompt_tokens=78`, `completion_tokens=24`, `total_tokens=102`);
+  call 1 took `0.882057s` (`cached=False`), call 2 took `0.009828s` (`cached=True`) from
+  `.cache/llm/c51a5e4d05f142c22d9a029a950c2c5afb6bf0747b8c1a99f329328348619a8b.json` with
+  no API key stored. Ticked the `cp2` LLM client task; `make test` passes (56 passed,
+  ruff clean). Next: cp2, build CLI that returns cited answers.
+- 2026-12-26: Implemented the single disk-cached LLM client in `src/labellens/llm/client.py`
+  (`openai==3.76.1` SDK against Groq, `configs/llm.yaml`, `openai/gpt-oss-120b`,
+  `reasoning_effort="low"`, `.cache/llm` SHA-256 cache excluding API keys, no error
+  caching, 429 retry/backoff + immediate stop on daily TPD/RPD limits, token and
+  latency tracking) and 8 offline tests in `tests/test_llm.py`. `make test` passes (56
+  passed, ruff clean). **Broken/blocked:** live smoke call failed with Groq HTTP 403
+  ("The model `openai/gpt-oss-120b` is blocked at the project level" — enable at
+  `https://console.groq.com/settings/project/limits`); `.cache/llm` verified empty after
+  the error. Next: unblock `openai/gpt-oss-120b` in Groq console (or pick another
+  model) and verify the two-call live cache test.
 - 2026-12-26: Built CPU FAISS dense index (`IndexFlatIP`, `dim=384`) over
   `data/processed/chunks.jsonl` using `BAAI/bge-small-en-v1.5` (`fastembed==0.7.4` +
   `onnxruntime==1.20.1`, pinned below 1.32.0 which crashed on Windows import). Added
