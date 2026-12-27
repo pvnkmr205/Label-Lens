@@ -107,3 +107,17 @@ dev_questions:
     - Every question must either refer to a drug missing from the corpus or be too ambiguous to pinpoint one specific corpus label.
     - Reference answer should note that the specific drug label is not in the corpus or clarify that the drug name is ambiguous.
     Return a JSON array of objects with exact keys: "slot" (1..{count}), "question" (string), "reference_answer" (string).
+
+retrieval_eval:
+  questions_path: "evals/dev_questions.jsonl"
+  index_config_path: "configs/index.yaml"
+  output_report_path: "docs/retrieval-results.md"
+  top_k: 5
+  methods:
+    - "dense"
+    - "bm25"
+    - "hybrid"
+  answerable_types:
+    - "single_fact"
+    - "multi_section"
+    - "two_drug_comparison"

@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp3 (Retrieval and golden set)
-Next task: Compare dense, BM25, and hybrid retrieval
+Next task: Review cp3 retrieval comparison (`docs/retrieval-results.md`)
 Last updated: 2026-12-27
 
 ## Checkpoints
@@ -21,10 +21,21 @@ Tick a box only when everything under "done when" is true, then run:
 ## Current tasks (cp3)
 - [x] BM25 and hybrid retrieval
 - [x] Build and review ~50-question golden set (49 questions; AI-reviewed, not human-checked)
-- [ ] Compare dense, BM25, and hybrid retrieval
+- [x] Compare dense, BM25, and hybrid retrieval
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-27: Added `tests/test_retrieval_metrics.py`, moved owner's
+  `retrieval_metrics.py` from `evals/retrieval_metrics.py` to
+  `src/labellens/eval/retrieval_metrics.py` (logic unchanged; `__main__` removed once
+  tests covered it), added `src/labellens/eval/retrieval_eval.py`, `load_retrievers` in
+  `src/labellens/index/search.py`, `retrieval_eval:` config in `configs/dev_questions.yaml`,
+  `tests/test_retrieval_eval.py`, and `make eval-retrieval`. Evaluated `dense`, `bm25`,
+  and `hybrid` (`top_k=5`, zero LLM calls, no test split) across the 30 answerable
+  AI-reviewed dev questions and saved `docs/retrieval-results.md` (dense: `0.9000`/`0.7011`,
+  bm25: `0.8333`/`0.5800`, hybrid: `0.9000`/`0.7111`, without picking a method).
+  `make test` passes (92 passed, ruff clean). Next: owner reviews `cp3` results.
 
 - 2026-12-27: Applied `evals/dev_review_codex.md` fixes and corrections across
   `evals/dev_questions.jsonl` (dropped `dev-026`, converted `dev-029` to `single_fact`

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from labellens.index.bm25 import load_bm25_config, load_bm25_index
 from labellens.index.dense import (
@@ -10,7 +12,53 @@ from labellens.index.dense import (
     load_dense_index,
     load_index_config,
 )
-from labellens.index.hybrid import load_hybrid_config, load_hybrid_index
+from labellens.index.hybrid import HybridIndex, load_hybrid_config, load_hybrid_index
+
+
+def load_retriever(config_path: Path, method: str) -> Any:
+    """Load a single dense, bm25, or hybrid retriever using configs/index.yaml."""
+    index_config = load_index_config(config_path)
+    if method == "dense":
+        return load_dense_index(index_config)
+    if method == "bm25":
+        bm25_config = load_bm25_config(config_path)
+        return load_bm25_index(index_config, bm25_config)
+    if method == "hybrid":
+        bm25_config = load_bm25_config(config_path)
+        hybrid_config = load_hybrid_config(config_path)
+        return load_hybrid_index(index_config, bm25_config, hybrid_config)
+    raise ValueError(f"Unsupported search method: {method!r}")
+
+
+def load_retrievers(config_path: Path, methods: Sequence[str]) -> dict[str, Any]:
+    """Load the requested retrievers, reusing dense/bm25 instances when hybrid is included."""
+    index_config = load_index_config(config_path)
+    method_set = set(methods)
+    unknown = method_set - {"dense", "bm25", "hybrid"}
+    if unknown:
+        raise ValueError(f"Unsupported search method(s): {sorted(unknown)}")
+
+    loaded: dict[str, Any] = {}
+    if "dense" in method_set:
+        loaded["dense"] = load_dense_index(index_config)
+    if "bm25" in method_set:
+        bm25_config = load_bm25_config(config_path)
+        loaded["bm25"] = load_bm25_index(index_config, bm25_config)
+    if "hybrid" in method_set:
+        bm25_config = load_bm25_config(config_path)
+        hybrid_config = load_hybrid_config(config_path)
+        if "dense" in loaded and "bm25" in loaded:
+            loaded["hybrid"] = HybridIndex(
+                dense_index=loaded["dense"],
+                bm25_index=loaded["bm25"],
+                index_config=index_config,
+                hybrid_config=hybrid_config,
+            )
+        else:
+            loaded["hybrid"] = load_hybrid_index(
+                index_config, bm25_config, hybrid_config
+            )
+    return {m: loaded[m] for m in methods}
 
 
 def run_search(
@@ -21,19 +69,7 @@ def run_search(
     top_k: int | None = None,
 ) -> str:
     """Execute dense, bm25, or hybrid retrieval and return formatted results."""
-    index_config = load_index_config(config_path)
-    if method == "dense":
-        retriever = load_dense_index(index_config)
-    elif method == "bm25":
-        bm25_config = load_bm25_config(config_path)
-        retriever = load_bm25_index(index_config, bm25_config)
-    elif method == "hybrid":
-        bm25_config = load_bm25_config(config_path)
-        hybrid_config = load_hybrid_config(config_path)
-        retriever = load_hybrid_index(index_config, bm25_config, hybrid_config)
-    else:
-        raise ValueError(f"Unsupported search method: {method!r}")
-
+    retriever = load_retriever(config_path, method)
     results = retriever.search(question, top_k=top_k)
     return (
         f"Method: {method}\n"
