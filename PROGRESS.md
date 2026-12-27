@@ -186,11 +186,12 @@ Newest first: date, what was done, what is next, what is broken.
 - Open: whether Groq's daily cap is enough for the cp6 run.
 
 ## Known issues
-- (1) Jardiance answer added "vaginal or penile yeast infections", not in the cited passages.
-- (2) Citations are not on every bullet (now caught by `make ask` per-sentence/bullet citation check; e.g. Jardiance lead-in line flagged `flagged_uncited`).
+- (1) Previously observed Jardiance answer added "vaginal or penile yeast infections", not in the cited passages (resolved for `configs/ask.yaml` prompt on 2026-12-27 rerun).
+- (2) Previously observed missing citations on bullets/lead-in lines (now caught by `make ask` validator and resolved in prompt on 2026-12-27 rerun).
 - (3) Review finding 6 (deferred from pre-cp3 fixes; open known issue).
 
 ## Pre-cp3 review fixes
+- 2026-12-27: Tightened `configs/ask.yaml` `system_prompt` only (no intro/closing lines, every sentence and bullet must carry `[n]`, no unstated examples or detail added; citation check kept strict). Reran `make ask PASSAGES=1 Q="What infections does Jardiance warn about?"`: returned `status=cited` (`EXIT=0`) with two cited lines (`[1][5]`), no intro/closing text, and no unstated examples (`prompt=2847, completion=160, total=3007, latency=0.818s, cached=False`).
 - Fixed cp2 review findings 1, 2, 3, 4, 5, 7, and 8 (failing tests added first across `tests/test_ask.py`, `tests/test_index.py`, `tests/test_llm.py`, `tests/test_chunk.py`):
   - `src/labellens/serve/ask.py` & `configs/ask.yaml`: flag any sentence or bullet lacking an inline `[n]` citation; count refusals only when the full answer matches configured `missing_info_refusal_sentences` or `advice_refusal_sentences` (plus `personal_advice_notice`); updated prompt to instruct exact refusal sentences.
   - `src/labellens/llm/client.py`: reject and never cache or accept cached completions with `finish_reason == "length"`.
