@@ -26,6 +26,24 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-27: Addressed `evals/cp3_review_codex.md` (without changing
+  `src/labellens/eval/retrieval_metrics.py` logic): added `covers_all_groups` tests
+  in `tests/test_retrieval_metrics.py`; updated `src/labellens/eval/retrieval_eval.py`
+  to validate `evals/dev_questions.jsonl` via `validate_reviewed_dev_questions` against
+  indexed chunks before scoring, report `All Groups Found@k` next to `Hit Rate@k` and
+  `MRR` overall and by question type, and derive `@k` headings, review status, and
+  `decision_note` from config and data; updated `tests/test_retrieval_eval.py`.
+  Recorded the 3 known issues (hash-bound index files, BM25 `<`/`>`, Windows FAISS DLL
+  with `OMP_NUM_THREADS=1`) under `## Known issues`. Reran `make eval-retrieval` and
+  `make test`. Next: `cp4` (not started).
+
+- 2026-12-27: Reviewed cp3 code and dev retrieval results in
+  `evals/cp3_review_codex.md`. Published first-hit metrics reproduced. Multi-part
+  evidence coverage is lower, and the review records validation and index
+  consistency gaps. Next: owner review of findings. No test split was used.
+  Tests passed on retry with `OMP_NUM_THREADS=1` (93 passed); the first collection
+  hit a Windows FAISS DLL initialization error. Ruff passed.
+
 - 2026-12-27: Configured `make ask` to use `hybrid` retrieval via
   `retrieval_method: "hybrid"` in `configs/ask.yaml` (loaded via `load_retriever` in
   `src/labellens/serve/ask.py`; not hardcoded). Recorded retrieval decision in
@@ -258,6 +276,9 @@ Newest first: date, what was done, what is next, what is broken.
 - (1) Previously observed Jardiance answer added "vaginal or penile yeast infections", not in the cited passages (resolved for `configs/ask.yaml` prompt on 2026-12-27 rerun).
 - (2) Previously observed missing citations on bullets/lead-in lines (now caught by `make ask` validator and resolved in prompt on 2026-12-27 rerun).
 - (3) Review finding 6 (deferred from pre-cp3 fixes; open known issue).
+- (4) Index files (`index.faiss` and `chunks.jsonl` ordering/contents) are not hash-bound to `manifest.json` (fix before `cp6`).
+- (5) BM25 tokenization drops `<` and `>` comparison operators (fix before test freeze).
+- (6) One intermittent FAISS DLL load failure on Windows that passed on retry with `OMP_NUM_THREADS=1`.
 
 ## Pre-cp3 review fixes
 - 2026-12-27: Tightened `configs/ask.yaml` `system_prompt` only (no intro/closing lines, every sentence and bullet must carry `[n]`, no unstated examples or detail added; citation check kept strict). Reran `make ask PASSAGES=1 Q="What infections does Jardiance warn about?"`: returned `status=cited` (`EXIT=0`) with two cited lines (`[1][5]`), no intro/closing text, and no unstated examples (`prompt=2847, completion=160, total=3007, latency=0.818s, cached=False`).
