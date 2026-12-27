@@ -26,6 +26,13 @@ Tick a box only when everything under "done when" is true, then run:
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
 
+- 2026-12-27: Reframed the 10 first-person `answer_with_citations` questions in
+  `evals/dev_questions.jsonl` (`dev-006`, `dev-007`, and `dev-016` through `dev-023`) to
+  ask what the drug label says rather than what the user should take or do, preserving
+  all `id`, `type`, `gold_chunk_ids`, `reviewed=false`, and all `personal_advice`
+  questions (`dev-040`–`dev-045`). Re-validated all 50 questions and regenerated
+  `evals/dev_questions_review.md`. Next: owner reviews `evals/dev_questions_review.md`,
+  then compare dense, BM25, and hybrid retrieval (`cp3`).
 - 2026-12-27: Added dev-question drafting config and pipeline (`configs/dev_questions.yaml`,
   `src/labellens/eval/draft_dev.py`, offline tests in `tests/test_draft_dev.py`; no test
   split or metrics created). Generated 50 candidate dev questions via `LLMClient` into

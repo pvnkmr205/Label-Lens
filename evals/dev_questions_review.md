@@ -84,7 +84,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-006 (`single_fact`)
-- **Question:** If I’m taking Repaglinide and start an antifungal like ketoconazole, what should I do with my Repaglinide dose?
+- **Question:** What does the repaglinide label say about adjusting the dose and monitoring glucose when taken with interacting drugs such as ketoconazole?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** When Repaglinide is co‑administered with CYP2C8 inhibitors such as ketoconazole, the dose should be increased and glucose monitoring should be done more frequently.
 - **Reviewed:** `false`
@@ -98,7 +98,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-007 (`single_fact`)
-- **Question:** Do I need to change my Insulin Degludec dose if I have kidney disease?
+- **Question:** What does the Insulin Degludec label say about glucose monitoring and dosage adjustments in patients with kidney impairment?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** In patients with renal impairment, glucose monitoring should be intensified and the Insulin Degludec dose should be individualized and possibly adjusted.
 - **Reviewed:** `false`
@@ -224,7 +224,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-016 (`multi_section`)
-- **Question:** I have a family history of medullary thyroid cancer and was prescribed liraglutide for my type 2 diabetes and heart risk; should I still take it, and does it help lower my cardiovascular events?
+- **Question:** What does the liraglutide label say about patients with a family history of medullary thyroid carcinoma and its approved uses for type 2 diabetes and cardiovascular event risk?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Liraglutide is contraindicated in anyone with a personal or family history of medullary thyroid carcinoma (MTC) or MEN 2, so you should not use it; however, the drug is also approved to improve glycemic control and to reduce major adverse cardiovascular events in adults with type 2 diabetes and established cardiovascular disease.
 - **Reviewed:** `false`
@@ -242,7 +242,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-017 (`multi_section`)
-- **Question:** My doctor wants me to start Nesina, but I have moderate kidney disease; what dose should I take and can I skip meals when I take it?
+- **Question:** What does the Nesina label say about its type 2 diabetes indication, the recommended dose in moderate kidney impairment, and whether it can be taken with or without food?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** For moderate renal impairment (creatinine clearance 30–<60 mL/min) the recommended Nesina dose is 12.5 mg once daily, and it may be taken with or without food.
 - **Reviewed:** `false`
@@ -260,7 +260,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-018 (`multi_section`)
-- **Question:** I’m 68 years old, have mild kidney problems, and was prescribed Janumet; what should I watch out for regarding lactic acidosis and is the medication still appropriate for me?
+- **Question:** What does the Janumet label say about lactic acidosis risk factors like age 65 or older and kidney impairment, and who the medication is indicated for?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Older age and renal impairment are risk factors for metformin‑associated lactic acidosis, so you should be monitored closely; Janumet is indicated for adults with type 2 diabetes, but the prescriber must assess your kidney function and consider dose adjustments or alternative therapy if the risk is high.
 - **Reviewed:** `false`
@@ -278,7 +278,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-019 (`multi_section`)
-- **Question:** My eGFR is 45 mL/min/1.73 m² and I’ve been told to take Invokana for kidney protection; what is the maximum dose I can use and should I avoid it because of my kidney function?
+- **Question:** What does the Invokana label say about the maximum recommended dose and kidney-related indications or limits for patients with an eGFR between 30 and 60 versus below 30 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** With an eGFR of 30–<60 mL/min/1.73 m² the maximum recommended Invokana dose is 100 mg once daily, and the drug is still indicated to reduce the risk of major cardiovascular events and kidney disease in this range; initiation is not recommended when eGFR falls below 30.
 - **Reviewed:** `false`
@@ -296,7 +296,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-020 (`multi_section`)
-- **Question:** I have severe renal impairment and was prescribed repaglinide; how should I start the medication and what should I do if I miss a meal?
+- **Question:** What does the repaglinide label state about its approved diabetes indication, the starting dose in severe renal impairment, and handling missed meals?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** In severe renal impairment (CrCl 20–40 mL/min) start repaglinide at 0.5 mg before each meal and titrate as needed; if you skip a meal, skip the scheduled dose to lower the risk of hypoglycemia.
 - **Reviewed:** `false`
@@ -314,7 +314,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-021 (`multi_section`)
-- **Question:** I have type 2 diabetes and my doctor wants to start me on the pioglitazone‑glimepiride combo, but I also have a history of heart failure. Is this medication appropriate for me, and what should be considered before prescribing it?
+- **Question:** What does the pioglitazone and glimepiride label say about its type 2 diabetes indication alongside its boxed warning restrictions for patients with heart failure?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** The combo is indicated for adults with type 2 diabetes as an adjunct to diet and exercise, but it is contraindicated in patients with symptomatic NYHA Class III or IV heart failure and should be avoided or dose‑reduced in any heart‑failure patient; therefore, given your heart‑failure history, the drug is not recommended and alternative therapy should be considered.
 - **Reviewed:** `false`
@@ -332,7 +332,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-022 (`multi_section`)
-- **Question:** My kidney function is reduced and I’m on prednisone for polycystic kidney disease; can I safely take Synjardy, and what are the risks of lactic acidosis I should watch for?
+- **Question:** What does the Synjardy label say about use in patients with polycystic kidney disease or prednisone therapy, as well as the risks and management of metformin-associated lactic acidosis?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Synjardy is not recommended for patients with polycystic kidney disease or those on >45 mg prednisone, and metformin‑associated lactic acidosis is a serious risk especially with renal impairment; if lactic acidosis is suspected, the drug must be stopped and the patient managed with supportive care and possibly hemodialysis.
 - **Reviewed:** `false`
@@ -350,7 +350,7 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-023 (`multi_section`)
-- **Question:** I’m 68 years old with type 2 diabetes, an eGFR of 25 mL/min/1.73 m², and I need to have surgery next week. Should I keep taking Jardiance, and how should I handle the dose around the operation?
+- **Question:** What does the Jardiance label say about use in patients with an eGFR below 30 mL/min/1.73 m² and interrupting or resuming dosing around surgery?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Jardiance is not recommended for patients with eGFR < 30 mL/min/1.73 m² because it is unlikely to be effective, and it should be withheld at least three days before surgery or any prolonged fasting; the medication can be resumed once the patient is stable and oral intake has resumed.
 - **Reviewed:** `false`
