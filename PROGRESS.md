@@ -1,8 +1,8 @@
 # LabelLens progress
 
 Current checkpoint: cp3 (Retrieval and golden set)
-Next task: BM25 and hybrid retrieval
-Last updated: 2026-12-26
+Next task: Build and review ~50-question golden set
+Last updated: 2026-12-27
 
 ## Checkpoints
 Tick a box only when everything under "done when" is true, then run:
@@ -19,12 +19,26 @@ Tick a box only when everything under "done when" is true, then run:
 - [ ] cp8 Polish (due 2027-02-14): README, DECISIONS.md, diagram, write-up
 
 ## Current tasks (cp3)
-- [ ] BM25 and hybrid retrieval
+- [x] BM25 and hybrid retrieval
 - [ ] Build and review ~50-question golden set
 - [ ] Compare dense, BM25, and hybrid retrieval
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-27: Added BM25 (`rank_bm25`) and Reciprocal Rank Fusion hybrid retrieval in
+  `src/labellens/index/bm25.py`, `src/labellens/index/hybrid.py`, and
+  `src/labellens/index/search.py`, with config settings under `bm25:` and `hybrid:` in
+  `configs/index.yaml` and `make search METHOD=dense|bm25|hybrid` in `Makefile`
+  (`make ask` unchanged). BM25 indexes the exact same 1,551 FAISS chunk IDs using
+  `header_format`, preserves drug names (`DPP-4`, `GLP-1`, `SGLT-2`, `GIP/GLP-1`,
+  `glyburide-metformin`) and doses (`2.5`, `12.5mg`, `50/1000`, `U-500`, `mL/min/1.73`)
+  when tokenizing, and shares `load_validated_index_chunks` manifest/hash/header and
+  duplicate-ID validation with FAISS. Added offline tests in `tests/test_bm25.py` and
+  `tests/test_hybrid.py`; `make test` passes (81 passed, ruff clean). Verified top 5
+  outputs across dense, bm25, and hybrid for the 3 earlier questions and
+  `"Zituvio dosing"` (`Zituvio` is absent from the corpus). Next: cp3, build and review
+  ~50-question golden set.
 
 - 2026-12-26: `cp2` reviewed and marked done by owner. Next: `cp3`, BM25 and hybrid
   retrieval.

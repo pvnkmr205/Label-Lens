@@ -15,8 +15,10 @@ chunk:
 index:
 	uv run python -m labellens.index.dense build --config configs/index.yaml
 
+METHOD ?= dense
+
 search:
-	uv run python -m labellens.index.dense search --config configs/index.yaml --question "$(Q)"
+	uv run python -m labellens.index.search --config configs/index.yaml --method $(METHOD) --question "$(Q)"
 
 ask:
 	uv run python -m labellens.serve.ask --config configs/ask.yaml $(if $(PASSAGES),--show-passages,) --question "$(Q)"

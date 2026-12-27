@@ -54,3 +54,14 @@ index:
   batch_size: 32
   query_instruction: "Represent this sentence for searching relevant passages: "
   default_top_k: 5
+
+bm25:
+  k1: 1.5
+  b: 0.75
+  epsilon: 0.25
+
+hybrid:
+  rrf_k: 60
+  dense_weight: 1.0
+  bm25_weight: 1.0
+  candidate_k: 50

@@ -397,6 +397,16 @@ class DenseIndex:
         self._config = config
         self._embedder = embedder
 
+    @property
+    def chunks(self) -> tuple[ChunkRecord, ...]:
+        """Return indexed chunks in FAISS row order."""
+        return tuple(self._chunks)
+
+    @property
+    def chunk_ids(self) -> tuple[str, ...]:
+        """Return indexed chunk IDs in FAISS row order."""
+        return tuple(c.chunk_id for c in self._chunks)
+
     def search(self, question: str, *, top_k: int | None = None) -> list[SearchResult]:
         cleaned = question.strip()
         if not cleaned:
@@ -422,14 +432,13 @@ class DenseIndex:
         return results
 
 
-def load_dense_index(
+def load_validated_index_chunks(
     config: IndexConfig,
     *,
-    embedder: EmbedderProtocol | None = None,
     index_dir_override: Path | None = None,
     chunks_path_override: Path | None = None,
-) -> DenseIndex:
-    """Load an existing FAISS CPU index and aligned ChunkRecords from disk."""
+) -> tuple[list[ChunkRecord], dict[str, Any]]:
+    """Verify manifest freshness & duplicate chunk IDs and return indexed chunks."""
     index_dir = (
         index_dir_override if index_dir_override is not None else Path(config.index_dir)
     )
@@ -438,11 +447,8 @@ def load_dense_index(
         if chunks_path_override is not None
         else Path(config.chunks_path)
     )
-    index_path = index_dir / config.index_filename
     metadata_path = index_dir / config.metadata_filename
     manifest_path = index_dir / config.manifest_filename
-    if not index_path.is_file():
-        raise FileNotFoundError(f"FAISS index not found: {index_path}")
     if not metadata_path.is_file():
         raise FileNotFoundError(f"Index metadata not found: {metadata_path}")
     if not manifest_path.is_file():
@@ -469,13 +475,36 @@ def load_dense_index(
             f"config has {config.header_format!r}"
         )
 
-    faiss_index = faiss.read_index(str(index_path))
     chunks = [
         ChunkRecord.model_validate_json(line)
         for line in metadata_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
     _validate_unique_chunk_ids(chunks)
+    return chunks, manifest
+
+
+def load_dense_index(
+    config: IndexConfig,
+    *,
+    embedder: EmbedderProtocol | None = None,
+    index_dir_override: Path | None = None,
+    chunks_path_override: Path | None = None,
+) -> DenseIndex:
+    """Load an existing FAISS CPU index and aligned ChunkRecords from disk."""
+    index_dir = (
+        index_dir_override if index_dir_override is not None else Path(config.index_dir)
+    )
+    index_path = index_dir / config.index_filename
+    if not index_path.is_file():
+        raise FileNotFoundError(f"FAISS index not found: {index_path}")
+
+    chunks, _ = load_validated_index_chunks(
+        config,
+        index_dir_override=index_dir_override,
+        chunks_path_override=chunks_path_override,
+    )
+    faiss_index = faiss.read_index(str(index_path))
     if faiss_index.ntotal != len(chunks):
         raise ValueError(
             f"FAISS index count ({faiss_index.ntotal}) != metadata count ({len(chunks)})"
@@ -493,6 +522,8 @@ def format_search_results(
     results: Sequence[SearchResult], *, preview_chars: int = 200
 ) -> str:
     """Format top-k results with drug, section, score, and a 200-char text preview."""
+    if not results:
+        return "(no matching chunks)"
     lines: list[str] = []
     for item in results:
         snippet = " ".join(item.chunk.text.split())[:preview_chars]

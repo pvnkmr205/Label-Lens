@@ -11,6 +11,7 @@ dependencies = [
     "openai>=3.76.1",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
+    "rank-bm25>=0.2.2",
     "tokenizers<1",
 ]
 
