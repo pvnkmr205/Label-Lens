@@ -12,11 +12,8 @@ from xml.sax.saxutils import escape
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from labellens.index.dense import (
-    SearchResult,
-    load_dense_index,
-    load_index_config,
-)
+from labellens.index.dense import SearchResult
+from labellens.index.search import load_retriever
 from labellens.llm import LLMClient, LLMResponse, load_llm_config
 
 _CITATION_GROUP_RE = re.compile(r"[\[【](\s*\d+(?:\s*,\s*\d+)*\s*)[\]】]")
@@ -43,6 +40,7 @@ class ChatClientProtocol(Protocol):
 @dataclass(frozen=True)
 class AskConfig:
     index_config_path: str
+    retrieval_method: str
     llm_config_path: str
     top_k: int
     max_tokens: int
@@ -149,8 +147,15 @@ def load_ask_config(path: Path) -> AskConfig:
             raise ValueError(f"Expected non-empty string list '{key}' in ask")
         return tuple(m.strip() for m in raw_list)
 
+    retrieval_method = _require_str(cfg, "retrieval_method", "ask")
+    if retrieval_method not in {"dense", "bm25", "hybrid"}:
+        raise ValueError(
+            f"ask.retrieval_method must be 'dense', 'bm25', or 'hybrid' (got {retrieval_method!r})"
+        )
+
     return AskConfig(
         index_config_path=_require_str(cfg, "index_config_path", "ask"),
+        retrieval_method=retrieval_method,
         llm_config_path=_require_str(cfg, "llm_config_path", "ask"),
         top_k=top_k,
         max_tokens=max_tokens,
@@ -515,10 +520,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     ask_cfg = load_ask_config(args.config)
-    index_cfg = load_index_config(Path(ask_cfg.index_config_path))
     llm_cfg = load_llm_config(Path(ask_cfg.llm_config_path))
 
-    retriever = load_dense_index(index_cfg)
+    retriever = load_retriever(
+        Path(ask_cfg.index_config_path), ask_cfg.retrieval_method
+    )
     llm_client = LLMClient(llm_cfg)
 
     result = ask_question(

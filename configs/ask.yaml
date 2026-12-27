@@ -1,5 +1,6 @@
 ask:
   index_config_path: "configs/index.yaml"
+  retrieval_method: "hybrid"
   llm_config_path: "configs/llm.yaml"
   top_k: 5
   max_tokens: 600

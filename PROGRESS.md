@@ -1,7 +1,7 @@
 # LabelLens progress
 
-Current checkpoint: cp3 (Retrieval and golden set)
-Next task: Review cp3 retrieval comparison (`docs/retrieval-results.md`)
+Current checkpoint: cp3 done (next is cp4 Agent, not started)
+Next task: Owner review of cp3 completion; cp4 not started
 Last updated: 2026-12-27
 
 ## Checkpoints
@@ -11,7 +11,7 @@ Tick a box only when everything under "done when" is true, then run:
 - [x] cp0 Setup (due 2026-12-23): repo, tools, API keys, AGENTS.md and PROGRESS.md in place; contract checked; `make test` runs
 - [x] cp1 Data (due 2026-12-27): 50 to 100 labels parsed and validated; data-quality note
 - [x] cp2 Naive RAG (due 2027-01-03): command line returns cited answers; model cache works
-- [ ] cp3 Retrieval and golden set (due 2027-01-10): about 50 reviewed questions; dense, BM25 and hybrid compared
+- [x] cp3 Retrieval and golden set (due 2027-01-10): about 50 reviewed questions; dense, BM25 and hybrid compared
 - [ ] cp4 Agent (due 2027-01-17): five tools, budgets, traces; about 75 questions
 - [ ] cp5 Verifier and safety (due 2027-01-24): claim verdicts; red-team run; 100+ questions, test set frozen
 - [ ] cp6 Full evaluation (due 2027-01-31): all variants on test set, intervals, ten worst answers
@@ -25,6 +25,14 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-27: Configured `make ask` to use `hybrid` retrieval via
+  `retrieval_method: "hybrid"` in `configs/ask.yaml` (loaded via `load_retriever` in
+  `src/labellens/serve/ask.py`; not hardcoded). Recorded retrieval decision in
+  `docs/retrieval-results.md` (`hybrid` chosen; tied with `dense` on overall hit
+  rate@5; weaker than `dense` on comparisons `4/6` vs. `5/6`; small sample,
+  AI-reviewed). Verified `make test` and live `make ask PASSAGES=1`. Marked `cp3`
+  done; `cp4` not started.
 
 - 2026-12-27: Added `tests/test_retrieval_metrics.py`, moved owner's
   `retrieval_metrics.py` from `evals/retrieval_metrics.py` to

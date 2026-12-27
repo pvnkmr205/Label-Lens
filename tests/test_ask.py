@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from labellens.index.chunk import ChunkRecord
 from labellens.index.dense import SearchResult
 from labellens.llm import LLMResponse
@@ -85,6 +87,7 @@ def _sample_results(n: int = 5) -> list[SearchResult]:
 def test_load_repo_ask_config():
     cfg = _sample_cfg()
     assert cfg.top_k == 5
+    assert cfg.retrieval_method == "hybrid"
     assert cfg.reasoning_effort == "low"
     assert "untrusted data" in cfg.system_prompt
     assert "FDA-approved" in cfg.system_prompt
@@ -353,3 +356,20 @@ def test_refusal_counts_only_exact_configured_sentences():
     assert advice_res.valid is True
     assert advice_res.status == "refusal"
     assert cfg.personal_advice_notice in advice_res.answer
+
+
+def test_load_ask_config_rejects_invalid_retrieval_method(tmp_path: Path):
+    from dataclasses import replace
+
+    from labellens.serve.ask import load_ask_config
+
+    bad_yaml = tmp_path / "ask.yaml"
+    bad_yaml.write_text(
+        Path("configs/ask.yaml")
+        .read_text(encoding="utf-8")
+        .replace('retrieval_method: "hybrid"', 'retrieval_method: "unknown"'),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="retrieval_method"):
+        load_ask_config(bad_yaml)
+    assert replace(_sample_cfg(), retrieval_method="dense").retrieval_method == "dense"

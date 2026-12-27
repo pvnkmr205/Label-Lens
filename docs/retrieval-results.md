@@ -7,6 +7,12 @@
 - **Scoring rule:** Top-5 retrieval without LLM calls (same `dense`, `bm25`, and `hybrid` search paths as `make search`). **Any one gold chunk ID appearing in top 5 counts as a hit**; `hit_rate` and `mrr` reflect the rank of the first matching gold chunk (`None` / `miss` when absent from top 5, including position 6+).
 - **Test split:** Untouched (not used).
 
+## Decision Note
+
+- **Chosen method for `make ask`:** `hybrid` (configured via `retrieval_method: "hybrid"` in `configs/ask.yaml`).
+- **Why / trade-offs:** `hybrid` tied with `dense` on overall Hit Rate@5 (`0.9000`, `27/30` hits; MRR `0.7111` vs. `0.7011`) and reached `16/16` (`1.0000`) on `single_fact`, but was weaker than `dense` on `two_drug_comparison` (`4/6` vs. `5/6`) and `multi_section` (`7/8` vs. `8/8`).
+- **Sample caveat:** Small sample (`N = 30` answerable dev questions, including only `6` comparison questions; AI-reviewed, not human-checked).
+
 ## Overall Metrics (`N = 30`, `top_k = 5`)
 
 | Method | Hits | Misses | Hit Rate@5 | MRR |
