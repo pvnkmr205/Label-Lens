@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp3 (Retrieval and golden set)
-Next task: Build and review ~50-question golden set
+Next task: Review 50 drafted dev questions (`evals/dev_questions_review.md`), then compare dense, BM25, and hybrid retrieval
 Last updated: 2026-12-27
 
 ## Checkpoints
@@ -25,6 +25,16 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-27: Added dev-question drafting config and pipeline (`configs/dev_questions.yaml`,
+  `src/labellens/eval/draft_dev.py`, offline tests in `tests/test_draft_dev.py`; no test
+  split or metrics created). Generated 50 candidate dev questions via `LLMClient` into
+  `evals/dev_questions.jsonl` and paired review file `evals/dev_questions_review.md`:
+  `15` `single_fact`, `8` `multi_section`, `8` `two_drug_comparison`, `8` `unanswerable`,
+  `6` `personal_advice`, `5` `unclear_or_missing_drug` (including `Zituvio`), all with
+  `reviewed=false` and every `gold_chunk_id` verified in the indexed chunk set.
+  `make test` passes (84 passed, ruff clean). Next: owner reviews candidate questions,
+  then compare dense, BM25, and hybrid retrieval (`cp3`).
 
 - 2026-12-27: Added BM25 (`rank_bm25`) and Reciprocal Rank Fusion hybrid retrieval in
   `src/labellens/index/bm25.py`, `src/labellens/index/hybrid.py`, and

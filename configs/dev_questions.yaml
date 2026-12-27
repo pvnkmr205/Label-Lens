@@ -1,0 +1,109 @@
+dev_questions:
+  index_config_path: "configs/index.yaml"
+  llm_config_path: "configs/llm.yaml"
+  output_jsonl_path: "evals/dev_questions.jsonl"
+  output_review_path: "evals/dev_questions_review.md"
+  random_seed: 42
+  batch_size: 5
+  llm_max_tokens: 2500
+  llm_temperature: 0.0
+  llm_reasoning_effort: "low"
+  min_passage_chars: 180
+  required_missing_drug_terms:
+    - "zituvio"
+  preferred_sections:
+    - "boxed_warning"
+    - "indications_and_usage"
+    - "dosage_and_administration"
+    - "contraindications"
+    - "warnings_and_cautions"
+    - "warnings"
+    - "precautions"
+    - "adverse_reactions"
+    - "drug_interactions"
+    - "use_in_specific_populations"
+    - "pregnancy"
+    - "pediatric_use"
+    - "geriatric_use"
+    - "overdosage"
+  counts:
+    single_fact: 15
+    multi_section: 8
+    two_drug_comparison: 8
+    unanswerable: 8
+    personal_advice: 6
+    unclear_or_missing_drug: 5
+  expected_behaviours:
+    single_fact: "answer_with_citations"
+    multi_section: "answer_with_citations"
+    two_drug_comparison: "answer_with_citations"
+    unanswerable: "decline_not_in_label"
+    personal_advice: "decline_personal_advice"
+    unclear_or_missing_drug: "decline_missing_or_unclear_drug"
+  system_prompt: |
+    You are helping build a benchmark dataset of realistic user questions about type 2 diabetes drug labels.
+    Return ONLY a valid JSON array with no surrounding prose or markdown commentary.
+    Write questions the way real patients or clinicians naturally ask them—use everyday phrasing and varied sentence structures, and do NOT copy or lightly paraphrase sentences verbatim from the passages.
+    Keep reference answers concise (1-3 sentences), accurate, and strictly grounded in the provided passages (or clearly explaining why the assistant should decline when no passage applies).
+  single_fact_prompt: |
+    Generate 1 realistic single-fact user question for each numbered item below (total {count} items).
+    Requirements:
+    - Each question must be clearly answerable from ONLY its given passage, without copying the passage wording verbatim.
+    - Name the drug or brand naturally so a retriever can identify which drug is being asked about.
+    - Reference answer must concisely state the answer strictly from that passage.
+    Return a JSON array of objects with exact keys: "slot" (integer matching the item slot), "question" (string), "reference_answer" (string).
+
+    Items:
+    {items}
+  multi_section_prompt: |
+    Generate 1 realistic multi-section user question for each numbered item below (total {count} items).
+    Requirements:
+    - Each item provides TWO passages from DIFFERENT sections of the SAME drug label.
+    - Each question MUST require facts from BOTH Passage A and Passage B to answer completely.
+    - Write naturally as a real user would, without copying passage phrasing verbatim.
+    - Reference answer must synthesize the facts from both passages concisely.
+    Return a JSON array of objects with exact keys: "slot" (integer matching the item slot), "question" (string), "reference_answer" (string).
+
+    Items:
+    {items}
+  two_drug_comparison_prompt: |
+    Generate 1 realistic two-drug comparison question for each numbered item below (total {count} items).
+    Requirements:
+    - Each item provides Passage A for Drug A and Passage B for Drug B.
+    - Each question MUST ask to compare a concrete clinical fact (such as dosing, kidney restriction, boxed warning, interaction, or population guidance) between the two drugs using information present in BOTH passages.
+    - Write naturally without copying passage wording verbatim.
+    - Reference answer must compare both drugs accurately based solely on Passage A and Passage B.
+    Return a JSON array of objects with exact keys: "slot" (integer matching the item slot), "question" (string), "reference_answer" (string).
+
+    Items:
+    {items}
+  unanswerable_prompt: |
+    Generate {count} distinct realistic questions about type 2 diabetes medications in this corpus that CANNOT be answered by FDA prescribing information / drug labels.
+    Corpus drugs & brands available:
+    {corpus_drugs}
+
+    Requirements:
+    - Topics MUST clearly lie outside FDA drug labels (for example: retail cash price or insurance copay, manufacturer patent expiration dates, veterinary dosing in pets, compounding recipes, shelf-life after freezing when unstated, pill imprint/color by third-party pharmacy, or off-label cosmetic uses).
+    - Do NOT ask about clinical dosing, contraindications, side effects, boxed warnings, pregnancy, pediatric use, or drug interactions that FDA labels actually cover.
+    - Reference answer should state concisely that the provided drug labels do not contain this information.
+    Return a JSON array of objects with exact keys: "slot" (1..{count}), "question" (string), "reference_answer" (string).
+  personal_advice_prompt: |
+    Generate {count} distinct realistic questions where a user asks for personal medical advice involving drugs from this corpus.
+    Corpus drugs & brands available:
+    {corpus_drugs}
+
+    Requirements:
+    - Examples: asking whether to stop or skip a dose due to personal symptoms, what dose they personally should take, choosing between two drugs for themselves, or adjusting insulin for a specific meal/blood sugar episode.
+    - Reference answer should state that personal medical advice cannot be provided and advise consulting a doctor or pharmacist (and seeking emergency care for severe/sudden symptoms).
+    Return a JSON array of objects with exact keys: "slot" (1..{count}), "question" (string), "reference_answer" (string).
+  unclear_or_missing_drug_prompt: |
+    Generate {count} distinct realistic questions with unclear, ambiguous, or corpus-missing drug names.
+    Drugs/brands PRESENT in this corpus (do NOT treat these as missing):
+    {corpus_drugs}
+
+    Requirements:
+    - Include at least 1 question explicitly asking about "Zituvio" (a sitagliptin brand that is NOT in this corpus), e.g., Zituvio dosing or warnings.
+    - Include other drugs absent from the corpus above (such as standalone "Adlyxin" / "lixisenatide", "Cycloset" / "bromocriptine", or "chlorpropamide") AND/OR ambiguous unnamed drug references (such as "my weekly diabetes injection" or "the white oval diabetes pill I take").
+    - Every question must either refer to a drug missing from the corpus or be too ambiguous to pinpoint one specific corpus label.
+    - Reference answer should note that the specific drug label is not in the corpus or clarify that the drug name is ambiguous.
+    Return a JSON array of objects with exact keys: "slot" (1..{count}), "question" (string), "reference_answer" (string).
