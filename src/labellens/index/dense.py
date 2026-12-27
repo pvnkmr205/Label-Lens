@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -27,6 +29,13 @@ class EmbedderProtocol(Protocol):
     def embed_query(self, text: str) -> np.ndarray: ...
 
 
+DEFAULT_HEADER_FORMAT = "Drug: {drug} | Brand: {brand} | Section: {section}\n{text}"
+_SECTION_NUM_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*\s+")
+_TITLE_STOPWORDS = frozenset(
+    {"in", "of", "and", "or", "the", "for", "with", "to", "by", "on", "at", "a", "an"}
+)
+
+
 @dataclass(frozen=True)
 class IndexConfig:
     chunks_path: str
@@ -39,7 +48,8 @@ class IndexConfig:
     tokenizer_name: str
     tokenizer_cache_dir: str
     model_max_tokens: int
-    min_chunk_tokens: int
+    heading_max_words: int
+    header_format: str
     batch_size: int
     query_instruction: str
     default_top_k: int
@@ -57,8 +67,10 @@ class SkippedChunkInfo:
 @dataclass(frozen=True)
 class IndexSummary:
     chunks_path: str
+    chunks_sha256: str
     index_dir: str
     model_name: str
+    header_format: str
     dimension: int
     total_chunks_read: int
     indexed_count: int
@@ -103,18 +115,24 @@ def load_index_config(path: Path) -> IndexConfig:
     cfg = _require_mapping(root.get("index"), "index")
 
     model_max_tokens = _require_int(cfg, "model_max_tokens", "index")
-    min_chunk_tokens = _require_int(cfg, "min_chunk_tokens", "index")
+    heading_max_words = _require_int(cfg, "heading_max_words", "index")
     batch_size = _require_int(cfg, "batch_size", "index")
     default_top_k = _require_int(cfg, "default_top_k", "index")
 
     if model_max_tokens <= 0:
         raise ValueError("index.model_max_tokens must be > 0")
-    if min_chunk_tokens < 1:
-        raise ValueError("index.min_chunk_tokens must be >= 1")
+    if heading_max_words < 1:
+        raise ValueError("index.heading_max_words must be >= 1")
     if batch_size < 1:
         raise ValueError("index.batch_size must be >= 1")
     if default_top_k < 1:
         raise ValueError("index.default_top_k must be >= 1")
+
+    header_format = cfg.get("header_format")
+    if not isinstance(header_format, str) or "{text}" not in header_format:
+        raise ValueError(
+            "Missing or invalid 'header_format' containing '{text}' in index"
+        )
 
     query_instruction = cfg.get("query_instruction")
     if not isinstance(query_instruction, str) or not query_instruction:
@@ -131,7 +149,8 @@ def load_index_config(path: Path) -> IndexConfig:
         tokenizer_name=_require_str(cfg, "tokenizer_name", "index"),
         tokenizer_cache_dir=_require_str(cfg, "tokenizer_cache_dir", "index"),
         model_max_tokens=model_max_tokens,
-        min_chunk_tokens=min_chunk_tokens,
+        heading_max_words=heading_max_words,
+        header_format=header_format,
         batch_size=batch_size,
         query_instruction=query_instruction,
         default_top_k=default_top_k,
@@ -173,9 +192,62 @@ class FastEmbedder:
         return _l2_normalize(np.vstack(vectors))[0]
 
 
-def format_passage_for_embedding(chunk: ChunkRecord) -> str:
-    """Build the passage string with drug, brand, and section header."""
-    return f"Drug: {chunk.drug} | Brand: {chunk.brand} | Section: {chunk.section}\n{chunk.text}"
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _validate_unique_chunk_ids(chunks: Sequence[ChunkRecord]) -> None:
+    seen: set[str] = set()
+    for chunk in chunks:
+        if chunk.chunk_id in seen:
+            raise ValueError(f"Duplicate chunk_id detected: {chunk.chunk_id}")
+        seen.add(chunk.chunk_id)
+
+
+def is_heading_chunk(text: str, *, max_words: int = 12) -> bool:
+    """Return True only for standalone section/subsection headings, never sentences."""
+    s = text.strip()
+    if not s or "\n" in s:
+        return False
+    if s[-1] in ".!?;:":
+        return False
+
+    m = _SECTION_NUM_PREFIX_RE.match(s)
+    body = s[m.end() :].strip() if m is not None else s
+    if not body or any(ch in body for ch in ".!?;:"):
+        return False
+    if not any(ch.isalpha() for ch in body):
+        return False
+
+    words = body.split()
+    if not (1 <= len(words) <= max_words):
+        return False
+
+    for idx, word in enumerate(words):
+        alpha = re.sub(r"[^A-Za-z]", "", word)
+        if not alpha:
+            continue
+        if alpha.isupper():
+            continue
+        if alpha[0].isupper() and (len(alpha) == 1 or alpha[1:].islower()):
+            continue
+        if idx > 0 and word.lower() in _TITLE_STOPWORDS:
+            continue
+        return False
+    return True
+
+
+def format_passage_for_embedding(
+    chunk: ChunkRecord,
+    header_format: str = DEFAULT_HEADER_FORMAT,
+) -> str:
+    """Build the passage string using the configured header format."""
+    return header_format.format(
+        drug=chunk.drug,
+        brand=chunk.brand,
+        section=chunk.section,
+        text=chunk.text,
+    )
 
 
 def _tokenizer_from_index_config(config: IndexConfig) -> TokenizerProtocol:
@@ -221,6 +293,8 @@ def build_index(
     ]
     if not all_chunks:
         raise ValueError(f"No chunks found in {chunks_path}")
+    _validate_unique_chunk_ids(all_chunks)
+    chunks_sha256 = _sha256_file(chunks_path)
 
     resolved_tokenizer = (
         tokenizer if tokenizer is not None else _tokenizer_from_index_config(config)
@@ -233,7 +307,7 @@ def build_index(
     max_embedded_tokens = 0
 
     for chunk in all_chunks:
-        if chunk.token_count < config.min_chunk_tokens:
+        if is_heading_chunk(chunk.text, max_words=config.heading_max_words):
             skipped_chunks.append(
                 SkippedChunkInfo(
                     chunk_id=chunk.chunk_id,
@@ -245,7 +319,7 @@ def build_index(
             )
             continue
 
-        passage = format_passage_for_embedding(chunk)
+        passage = format_passage_for_embedding(chunk, config.header_format)
         total_tokens = len(
             resolved_tokenizer.encode(passage, add_special_tokens=True).ids
         )
@@ -260,9 +334,7 @@ def build_index(
         passage_texts.append(passage)
 
     if not indexed_chunks:
-        raise ValueError(
-            f"All {len(all_chunks)} chunks were below min_chunk_tokens={config.min_chunk_tokens}"
-        )
+        raise ValueError(f"All {len(all_chunks)} chunks were identified as headings")
 
     matrix = _l2_normalize(resolved_embedder.embed_passages(passage_texts))
     if matrix.shape[0] != len(indexed_chunks):
@@ -290,8 +362,10 @@ def build_index(
 
     summary = IndexSummary(
         chunks_path=chunks_path.as_posix(),
+        chunks_sha256=chunks_sha256,
         index_dir=index_dir.as_posix(),
         model_name=config.model_name,
+        header_format=config.header_format,
         dimension=dim,
         total_chunks_read=len(all_chunks),
         indexed_count=len(indexed_chunks),
@@ -353,17 +427,47 @@ def load_dense_index(
     *,
     embedder: EmbedderProtocol | None = None,
     index_dir_override: Path | None = None,
+    chunks_path_override: Path | None = None,
 ) -> DenseIndex:
     """Load an existing FAISS CPU index and aligned ChunkRecords from disk."""
     index_dir = (
         index_dir_override if index_dir_override is not None else Path(config.index_dir)
     )
+    chunks_path = (
+        chunks_path_override
+        if chunks_path_override is not None
+        else Path(config.chunks_path)
+    )
     index_path = index_dir / config.index_filename
     metadata_path = index_dir / config.metadata_filename
+    manifest_path = index_dir / config.manifest_filename
     if not index_path.is_file():
         raise FileNotFoundError(f"FAISS index not found: {index_path}")
     if not metadata_path.is_file():
         raise FileNotFoundError(f"Index metadata not found: {metadata_path}")
+    if not manifest_path.is_file():
+        raise ValueError(f"Index manifest missing: {manifest_path}")
+    if not chunks_path.is_file():
+        raise ValueError(
+            f"Source chunks file not found for manifest verification: {chunks_path}"
+        )
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    actual_sha256 = _sha256_file(chunks_path)
+    if manifest.get("chunks_sha256") != actual_sha256:
+        raise ValueError(
+            "Index manifest chunks_sha256 mismatch: rebuild the index after updating chunks.jsonl"
+        )
+    if manifest.get("model_name") != config.model_name:
+        raise ValueError(
+            f"Index manifest model_name mismatch: index has {manifest.get('model_name')!r}, "
+            f"config has {config.model_name!r}"
+        )
+    if manifest.get("header_format") != config.header_format:
+        raise ValueError(
+            f"Index manifest header_format mismatch: index has {manifest.get('header_format')!r}, "
+            f"config has {config.header_format!r}"
+        )
 
     faiss_index = faiss.read_index(str(index_path))
     chunks = [
@@ -371,6 +475,7 @@ def load_dense_index(
         for line in metadata_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+    _validate_unique_chunk_ids(chunks)
     if faiss_index.ntotal != len(chunks):
         raise ValueError(
             f"FAISS index count ({faiss_index.ntotal}) != metadata count ({len(chunks)})"
@@ -450,9 +555,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{summary.index_size_bytes} bytes, built in {summary.build_seconds:.2f}s)"
         )
         print(f"Max embedded tokens (with header): {summary.max_embedded_tokens}")
-        print(
-            f"Skipped heading-only chunks (<{config.min_chunk_tokens} tokens): {summary.skipped_count}"
-        )
+        print(f"Skipped heading-only chunks: {summary.skipped_count}")
         for skipped in summary.skipped_chunks:
             print(
                 f"  {skipped.chunk_id} | {skipped.drug} | {skipped.section} | "

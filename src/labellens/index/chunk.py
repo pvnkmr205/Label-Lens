@@ -237,6 +237,7 @@ def split_text_by_tokens(
     chunks: list[tuple[str, int]] = []
     start = 0
     total = len(offsets)
+    prev_covered_end = 0
 
     while start < total:
         raw_end = min(start + content_budget, total)
@@ -246,12 +247,18 @@ def split_text_by_tokens(
             else _snap_end_to_word_boundary(offsets, start, raw_end)
         )
 
-        # Ensure the verbatim slice fits max_tokens even if boundary re-tokenization adds tokens.
+        # Ensure the verbatim slice fits max_tokens and leaves no characters lost at boundaries.
         chunk_text = ""
         token_count = 0
+        used_char_end = prev_covered_end
         while end > start:
-            char_start = offsets[start][0]
-            char_end = offsets[end - 1][1]
+            char_start = 0 if start == 0 else offsets[start][0]
+            if (
+                char_start > prev_covered_end
+                and stripped[prev_covered_end:char_start].strip()
+            ):
+                char_start = prev_covered_end
+            char_end = len(stripped) if end == total else offsets[end - 1][1]
             candidate_text = stripped[char_start:char_end].strip()
             if not candidate_text:
                 end -= 1
@@ -262,6 +269,7 @@ def split_text_by_tokens(
             if candidate_count <= max_tokens or end == start + 1:
                 chunk_text = candidate_text
                 token_count = candidate_count
+                used_char_end = char_end
                 break
             end = _snap_end_to_word_boundary(offsets, start, end - 1)
             if end <= start:
@@ -269,6 +277,14 @@ def split_text_by_tokens(
 
         if chunk_text:
             chunks.append((chunk_text, token_count))
+            found_at = stripped.find(
+                chunk_text,
+                max(0, (0 if start == 0 else offsets[start][0]) - len(chunk_text)),
+            )
+            if found_at != -1:
+                prev_covered_end = max(prev_covered_end, found_at + len(chunk_text))
+            else:
+                prev_covered_end = max(prev_covered_end, used_char_end)
 
         if end >= total:
             break
@@ -477,6 +493,7 @@ def chunk_corpus(
 
     url_cache: dict[str, str] = {}
     all_chunks: list[ChunkRecord] = []
+    seen_chunk_ids: set[str] = set()
 
     for record in records:
         active = drug_key(
@@ -486,18 +503,21 @@ def chunk_corpus(
         )
         drug_name = format_drug_name(active) if active else "UNKNOWN"
         source_url = _load_source_url(record.raw_file_path, url_cache)
-        all_chunks.extend(
-            chunk_label(
-                record,
-                drug_name=drug_name,
-                source_url=source_url,
-                tokenizer=resolved_tokenizer,
-                max_tokens=chunk_config.max_tokens,
-                overlap_tokens=chunk_config.overlap_tokens,
-                special_tokens_overhead=chunk_config.special_tokens_overhead,
-                section_dedupe_children=chunk_config.section_dedupe_children,
-            )
+        label_chunks = chunk_label(
+            record,
+            drug_name=drug_name,
+            source_url=source_url,
+            tokenizer=resolved_tokenizer,
+            max_tokens=chunk_config.max_tokens,
+            overlap_tokens=chunk_config.overlap_tokens,
+            special_tokens_overhead=chunk_config.special_tokens_overhead,
+            section_dedupe_children=chunk_config.section_dedupe_children,
         )
+        for chunk in label_chunks:
+            if chunk.chunk_id in seen_chunk_ids:
+                raise ValueError(f"Duplicate chunk_id detected: {chunk.chunk_id}")
+            seen_chunk_ids.add(chunk.chunk_id)
+        all_chunks.extend(label_chunks)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="\n") as fh:

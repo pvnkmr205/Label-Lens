@@ -291,3 +291,54 @@ def test_missing_api_key_raises_clear_error(tmp_path: Path, monkeypatch):
 
     with pytest.raises(LLMError, match="GROQ_API_KEY"):
         client.chat([{"role": "user", "content": "hello"}])
+
+
+def test_rejects_and_does_not_cache_length_truncated_completion(tmp_path: Path):
+    sdk = _FakeSDKClient(
+        lambda attempt, kwargs: _fake_completion(
+            "Truncated partial reply", finish_reason="length"
+        )
+    )
+    cache_dir = tmp_path / "cache"
+    client = LLMClient(_cfg(cache_dir), api_key="test-key", sdk_client=sdk)
+
+    with pytest.raises(LLMError, match="length"):
+        client.chat([{"role": "user", "content": "explain"}])
+
+    assert not list(cache_dir.glob("*.json"))
+
+
+def test_cached_length_truncated_entry_is_rejected_and_refetched(tmp_path: Path):
+    cache_dir = tmp_path / "cache"
+    calls = 0
+
+    def handler(attempt: int, kwargs: dict[str, Any]) -> Any:
+        nonlocal calls
+        calls += 1
+        return _fake_completion("Complete reply", finish_reason="stop")
+
+    sdk = _FakeSDKClient(handler)
+    client = LLMClient(_cfg(cache_dir), api_key="test-key", sdk_client=sdk)
+    messages = [{"role": "user", "content": "question"}]
+    key = compute_cache_key(
+        provider="groq",
+        base_url="https://api.groq.com/openai/v1",
+        model="openai/gpt-oss-120b",
+        messages=messages,
+        params={
+            "temperature": 0.0,
+            "max_tokens": 128,
+            "reasoning_effort": "low",
+        },
+    )
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / f"{key}.json").write_text(
+        '{"provider":"groq","model":"openai/gpt-oss-120b","content":"bad",'
+        '"finish_reason":"length","prompt_tokens":5,"completion_tokens":128,"total_tokens":133}',
+        encoding="utf-8",
+    )
+
+    resp = client.chat(messages)
+    assert resp.content == "Complete reply"
+    assert resp.cached is False
+    assert calls == 1

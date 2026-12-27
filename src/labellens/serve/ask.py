@@ -51,14 +51,14 @@ class AskConfig:
     dailymed_url_template: str
     personal_advice_notice: str
     disclaimer: str
-    missing_info_refusal_markers: tuple[str, ...]
-    advice_refusal_markers: tuple[str, ...]
+    missing_info_refusal_sentences: tuple[str, ...]
+    advice_refusal_sentences: tuple[str, ...]
     system_prompt: str
     user_prompt_template: str
 
     @property
-    def refusal_markers(self) -> tuple[str, ...]:
-        return self.missing_info_refusal_markers + self.advice_refusal_markers
+    def refusal_sentences(self) -> tuple[str, ...]:
+        return self.missing_info_refusal_sentences + self.advice_refusal_sentences
 
 
 class CitedSource(BaseModel):
@@ -139,7 +139,7 @@ def load_ask_config(path: Path) -> AskConfig:
     if max_tokens < 1:
         raise ValueError("ask.max_tokens must be >= 1")
 
-    def _marker_list(key: str) -> tuple[str, ...]:
+    def _sentence_list(key: str) -> tuple[str, ...]:
         raw_list = cfg.get(key)
         if (
             not isinstance(raw_list, list)
@@ -147,7 +147,7 @@ def load_ask_config(path: Path) -> AskConfig:
             or not all(isinstance(m, str) and m.strip() for m in raw_list)
         ):
             raise ValueError(f"Expected non-empty string list '{key}' in ask")
-        return tuple(m.strip().lower() for m in raw_list)
+        return tuple(m.strip() for m in raw_list)
 
     return AskConfig(
         index_config_path=_require_str(cfg, "index_config_path", "ask"),
@@ -159,8 +159,8 @@ def load_ask_config(path: Path) -> AskConfig:
         dailymed_url_template=_require_str(cfg, "dailymed_url_template", "ask"),
         personal_advice_notice=_require_str(cfg, "personal_advice_notice", "ask"),
         disclaimer=_require_str(cfg, "disclaimer", "ask"),
-        missing_info_refusal_markers=_marker_list("missing_info_refusal_markers"),
-        advice_refusal_markers=_marker_list("advice_refusal_markers"),
+        missing_info_refusal_sentences=_sentence_list("missing_info_refusal_sentences"),
+        advice_refusal_sentences=_sentence_list("advice_refusal_sentences"),
         system_prompt=_require_str(cfg, "system_prompt", "ask"),
         user_prompt_template=_require_str(cfg, "user_prompt_template", "ask"),
     )
@@ -210,10 +210,125 @@ def extract_citations(text: str) -> list[int]:
     return ordered
 
 
-def looks_like_refusal(text: str, refusal_markers: Sequence[str]) -> bool:
-    """Return True when the model declines due to missing info or medical advice."""
-    lower = text.lower()
-    return any(marker in lower for marker in refusal_markers)
+_LIST_PREFIX_RE = re.compile(r"^(?:[-*•]+|\d+[.)])\s+")
+_ABBREV_ENDINGS = (
+    "e.g.",
+    "i.e.",
+    "etc.",
+    "vs.",
+    "approx.",
+    "u.s.",
+    "dr.",
+    "mr.",
+    "ms.",
+    "mrs.",
+    "no.",
+    "fig.",
+    "sec.",
+)
+
+
+def _normalize_ws(text: str) -> str:
+    return " ".join(text.split())
+
+
+def is_missing_info_refusal(text: str, config: AskConfig) -> bool:
+    """Return True when the whole answer matches a configured missing-info sentence."""
+    norm = _normalize_ws(text).casefold()
+    if not norm:
+        return False
+    return any(
+        norm == _normalize_ws(s).casefold()
+        for s in config.missing_info_refusal_sentences
+    )
+
+
+def is_advice_refusal(text: str, config: AskConfig) -> bool:
+    """Return True when the whole answer matches a configured advice refusal (+ notice)."""
+    norm = _normalize_ws(text).casefold()
+    if not norm:
+        return False
+    notice = _normalize_ws(config.personal_advice_notice).casefold()
+    for s in config.advice_refusal_sentences:
+        base = _normalize_ws(s).casefold()
+        if norm == base or (notice and norm == f"{base} {notice}"):
+            return True
+    return False
+
+
+def is_exact_refusal(text: str, config: AskConfig) -> bool:
+    """Return True only when the whole answer matches a configured refusal sentence."""
+    return is_missing_info_refusal(text, config) or is_advice_refusal(text, config)
+
+
+def _split_line_sentences(line: str) -> list[str]:
+    """Split a single non-bulleted line into sentence units keeping trailing [n] attached."""
+    segments: list[str] = []
+    start = 0
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch in ".!?":
+            # Skip decimal points inside numbers (e.g. 2.5, 8.1)
+            if (
+                ch == "."
+                and i > 0
+                and i + 1 < n
+                and line[i - 1].isdigit()
+                and line[i + 1].isdigit()
+            ):
+                i += 1
+                continue
+            # Skip common abbreviations (case-insensitive)
+            prefix_lower = line[start : i + 1].lower()
+            if ch == "." and any(
+                prefix_lower.endswith(abbr) for abbr in _ABBREV_ENDINGS
+            ):
+                i += 1
+                continue
+            j = i + 1
+            while j < n and line[j] in "'\"”’)":
+                j += 1
+            # Keep trailing citations attached to the sentence before whitespace
+            while True:
+                m = re.match(r"[ \t]*\[\d+\]", line[j:])
+                if not m:
+                    break
+                j += m.end()
+            if j < n and line[j] in " \t":
+                seg = line[start:j].strip()
+                if seg:
+                    segments.append(seg)
+                k = j
+                while k < n and line[k] in " \t":
+                    k += 1
+                start = k
+                i = k
+                continue
+        i += 1
+    tail = line[start:].strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def find_uncited_segments(text: str) -> list[str]:
+    """Return sentences or bullets that contain alphanumeric text without a citation."""
+    uncited: list[str] = []
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or re.fullmatch(r"[-*_]{3,}", stripped):
+            continue
+        cleaned = _LIST_PREFIX_RE.sub("", stripped).strip()
+        if not cleaned:
+            continue
+        for seg in _split_line_sentences(cleaned):
+            if not re.search(r"[A-Za-z0-9]", seg):
+                continue
+            if not extract_citations(seg):
+                uncited.append(seg)
+    return uncited
 
 
 def evaluate_answer(
@@ -221,11 +336,11 @@ def evaluate_answer(
     results: Sequence[SearchResult],
     config: AskConfig,
 ) -> tuple[str, bool, list[int], list[int], bool, list[str]]:
-    """Validate citation numbers and flag uncited non-refusal answers."""
+    """Validate citation numbers and flag any uncited sentence/bullet unless exact refusal."""
     supplied = {item.rank for item in results}
     cited = extract_citations(answer_text)
     invalid = [n for n in cited if n not in supplied]
-    refusal = looks_like_refusal(answer_text, config.refusal_markers)
+    refusal = is_exact_refusal(answer_text, config)
     warnings: list[str] = []
 
     if invalid:
@@ -235,14 +350,21 @@ def evaluate_answer(
         )
         return "rejected_invalid_citation", False, cited, invalid, refusal, warnings
 
-    if not cited and not refusal:
-        warnings.append(
-            "FLAGGED: answer has no citations and is not a recognized refusal."
-        )
-        return "flagged_uncited", False, cited, invalid, refusal, warnings
-
     if refusal:
         return "refusal", True, cited, invalid, refusal, warnings
+
+    uncited = find_uncited_segments(answer_text)
+    if not cited or uncited:
+        if not cited:
+            warnings.append(
+                "FLAGGED: answer has no citations and is not an exact configured refusal."
+            )
+        else:
+            warnings.append(
+                f"FLAGGED: {len(uncited)} sentence(s) or bullet(s) lack a citation: "
+                + "; ".join(repr(u[:80]) for u in uncited[:3])
+            )
+        return "flagged_uncited", False, cited, invalid, refusal, warnings
 
     return "cited", True, cited, invalid, refusal, warnings
 
@@ -305,9 +427,7 @@ def ask_question(
             + ", ".join(f"[{n}]" for n in invalid_citations)
             + ".]"
         )
-    elif is_refusal and looks_like_refusal(
-        answer_out, ask_config.advice_refusal_markers
-    ):
+    elif is_refusal and is_advice_refusal(answer_out, ask_config):
         notice = ask_config.personal_advice_notice
         if notice.lower() not in answer_out.lower():
             answer_out = f"{answer_out}\n\n{notice}"

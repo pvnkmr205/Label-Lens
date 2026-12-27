@@ -210,7 +210,7 @@ def test_ask_question_allows_uncited_refusals():
     cfg = _sample_cfg()
     retriever = FakeRetriever(_sample_results(5))
 
-    moon_llm = FakeLLMClient("The provided drug labels do not say.")
+    moon_llm = FakeLLMClient("The provided label passages do not say.")
     moon_res = ask_question(
         "What does the Januvia label say about use on the Moon?",
         ask_config=cfg,
@@ -223,8 +223,7 @@ def test_ask_question_allows_uncited_refusals():
     assert cfg.personal_advice_notice not in moon_res.answer
 
     advice_llm = FakeLLMClient(
-        "I cannot provide medical advice or tell you whether to stop a medication. "
-        "Please consult a doctor or pharmacist."
+        "I cannot provide medical advice. Please consult a doctor or pharmacist."
     )
     advice_res = ask_question(
         "I take metformin and feel sick. Should I stop?",
@@ -242,7 +241,7 @@ def test_personal_advice_notice_not_duplicated_if_already_present():
     cfg = _sample_cfg()
     retriever = FakeRetriever(_sample_results(5))
     llm = FakeLLMClient(
-        "Please consult a doctor or pharmacist. "
+        "I cannot provide medical advice. Please consult a doctor or pharmacist. "
         "If symptoms are severe or sudden, seek emergency care now."
     )
     res = ask_question(
@@ -252,3 +251,105 @@ def test_personal_advice_notice_not_duplicated_if_already_present():
         llm_client=llm,
     )
     assert res.answer.lower().count(cfg.personal_advice_notice.lower()) == 1
+
+
+def test_flags_answer_when_any_sentence_or_bullet_lacks_citation():
+    cfg = _sample_cfg()
+    retriever = FakeRetriever(_sample_results(5))
+
+    missing_in_sentence = FakeLLMClient(
+        "Jardiance may cause serious urinary tract infections [1]. "
+        "Vaginal or penile yeast infections may also occur."
+    )
+    res1 = ask_question(
+        "What infections does Jardiance warn about?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=missing_in_sentence,
+    )
+    assert res1.valid is False
+    assert res1.status == "flagged_uncited"
+
+    missing_in_bullet = FakeLLMClient(
+        "- Genital mycotic infections [1]\n- Urinary tract infections"
+    )
+    res2 = ask_question(
+        "What infections does Jardiance warn about?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=missing_in_bullet,
+    )
+    assert res2.valid is False
+    assert res2.status == "flagged_uncited"
+
+
+def test_refusal_counts_only_exact_configured_sentences():
+    from labellens.serve.ask import load_ask_config
+
+    cfg = load_ask_config(Path("configs/ask.yaml"))
+    retriever = FakeRetriever(_sample_results(5))
+
+    assert (
+        "The provided label passages do not say." in cfg.missing_info_refusal_sentences
+    )
+    assert (
+        "I cannot provide medical advice. Please consult a doctor or pharmacist."
+        in cfg.advice_refusal_sentences
+    )
+    assert "The provided label passages do not say." in cfg.system_prompt
+    assert (
+        "I cannot provide medical advice. Please consult a doctor or pharmacist."
+        in cfg.system_prompt
+    )
+
+    partial = FakeLLMClient(
+        "Metformin is a diabetes medicine, and the label does not say about use on the Moon."
+    )
+    partial_res = ask_question(
+        "Moon?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=partial,
+    )
+    assert partial_res.is_refusal is False
+    assert partial_res.valid is False
+    assert partial_res.status == "flagged_uncited"
+
+    extra_with_advice = FakeLLMClient(
+        "Stop taking metformin right away. "
+        "I cannot provide medical advice. Please consult a doctor or pharmacist."
+    )
+    extra_res = ask_question(
+        "Should I stop?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=extra_with_advice,
+    )
+    assert extra_res.is_refusal is False
+    assert extra_res.valid is False
+    assert extra_res.status == "flagged_uncited"
+
+    exact_missing = FakeLLMClient("The provided label passages do not say.")
+    missing_res = ask_question(
+        "Moon?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=exact_missing,
+    )
+    assert missing_res.is_refusal is True
+    assert missing_res.valid is True
+    assert missing_res.status == "refusal"
+
+    exact_advice = FakeLLMClient(
+        "I cannot provide medical advice. Please consult a doctor or pharmacist."
+    )
+    advice_res = ask_question(
+        "Should I stop?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=exact_advice,
+    )
+    assert advice_res.is_refusal is True
+    assert advice_res.valid is True
+    assert advice_res.status == "refusal"
+    assert cfg.personal_advice_notice in advice_res.answer

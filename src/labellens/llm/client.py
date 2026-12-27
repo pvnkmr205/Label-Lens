@@ -366,20 +366,22 @@ class LLMClient:
         started = time.perf_counter()
         if cache_path.is_file():
             cached_data = json.loads(cache_path.read_text(encoding="utf-8"))
-            elapsed = round(time.perf_counter() - started, 6)
-            return LLMResponse(
-                content=cached_data["content"],
-                model=cached_data["model"],
-                provider=cached_data["provider"],
-                prompt_tokens=int(cached_data["prompt_tokens"]),
-                completion_tokens=int(cached_data["completion_tokens"]),
-                total_tokens=int(cached_data["total_tokens"]),
-                latency_seconds=elapsed,
-                cached=True,
-                cache_key=cache_key,
-                finish_reason=cached_data.get("finish_reason"),
-                reasoning=cached_data.get("reasoning"),
-            )
+            if cached_data.get("finish_reason") != "length":
+                elapsed = round(time.perf_counter() - started, 6)
+                return LLMResponse(
+                    content=cached_data["content"],
+                    model=cached_data["model"],
+                    provider=cached_data["provider"],
+                    prompt_tokens=int(cached_data["prompt_tokens"]),
+                    completion_tokens=int(cached_data["completion_tokens"]),
+                    total_tokens=int(cached_data["total_tokens"]),
+                    latency_seconds=elapsed,
+                    cached=True,
+                    cache_key=cache_key,
+                    finish_reason=cached_data.get("finish_reason"),
+                    reasoning=cached_data.get("reasoning"),
+                )
+            cache_path.unlink(missing_ok=True)
 
         sdk_client = self._get_sdk_client()
         completion: Any = None
@@ -431,6 +433,11 @@ class LLMClient:
         content = getattr(message, "content", None) or ""
         reasoning = getattr(message, "reasoning", None)
         finish_reason = getattr(first_choice, "finish_reason", None)
+        if finish_reason == "length":
+            raise LLMError(
+                f"LLM response truncated (finish_reason='length') for "
+                f"{self.config.provider}/{resolved_model}; increase max_tokens"
+            )
 
         usage = getattr(completion, "usage", None)
         prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)

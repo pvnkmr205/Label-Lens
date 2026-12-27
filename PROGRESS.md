@@ -187,4 +187,15 @@ Newest first: date, what was done, what is next, what is broken.
 
 ## Known issues
 - (1) Jardiance answer added "vaginal or penile yeast infections", not in the cited passages.
-- (2) Citations are not on every bullet.
+- (2) Citations are not on every bullet (now caught by `make ask` per-sentence/bullet citation check; e.g. Jardiance lead-in line flagged `flagged_uncited`).
+- (3) Review finding 6 (deferred from pre-cp3 fixes; open known issue).
+
+## Pre-cp3 review fixes
+- Fixed cp2 review findings 1, 2, 3, 4, 5, 7, and 8 (failing tests added first across `tests/test_ask.py`, `tests/test_index.py`, `tests/test_llm.py`, `tests/test_chunk.py`):
+  - `src/labellens/serve/ask.py` & `configs/ask.yaml`: flag any sentence or bullet lacking an inline `[n]` citation; count refusals only when the full answer matches configured `missing_info_refusal_sentences` or `advice_refusal_sentences` (plus `personal_advice_notice`); updated prompt to instruct exact refusal sentences.
+  - `src/labellens/llm/client.py`: reject and never cache or accept cached completions with `finish_reason == "length"`.
+  - `src/labellens/index/chunk.py`: preserve full boundary/edge character coverage in `split_text_by_tokens` (0 of 1,568 existing chunks in `data/processed/chunks.jsonl` were affected) and reject duplicate `chunk_id`s in `chunk_corpus`.
+  - `src/labellens/index/dense.py` & `configs/index.yaml`: store `chunks_sha256`, `model_name`, and `header_format` in `manifest.json` and refuse to load on mismatch; skip only heading-only chunks (`is_heading_chunk`, `heading_max_words: 12`) instead of a token-count cutoff so short clinical sentences are kept; reject duplicate `chunk_id`s on build and load.
+- Rebuilt `data/processed/chunks.jsonl` (1,568 chunks, identical SHA-256) and `data/processed/faiss_bge_small` (1,551 vectors, 17 headings skipped).
+- Reran `make ask`: `"I take metformin and feel sick. Should I stop?"` returned `status=refusal` with exact configured advice refusal + urgent-care notice; `"What infections does Jardiance warn about?"` returned `status=flagged_uncited` flagging the uncited lead-in sentence `'Jardiance warns about the following infections:'` (and bullet 3 still included `(e.g., vulvovaginal candidiasis, balanitis)` not in passage `[1]`).
+- Next task remains: BM25 and hybrid retrieval (`cp3`).

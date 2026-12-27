@@ -308,3 +308,83 @@ def test_repo_chunk_config_includes_section_dedupe_rules():
     assert cfg.section_dedupe_children is not None
     assert "pregnancy" in cfg.section_dedupe_children["use_in_specific_populations"]
     assert "general_precautions" in cfg.section_dedupe_children["precautions"]
+
+
+def test_split_text_by_tokens_covers_every_non_ws_char_with_zero_overlap_and_gaps():
+    class _SkippingTokenizer:
+        """Tokenizer that drops '~' characters from token offsets."""
+
+        def encode(self, text: str, add_special_tokens: bool = True) -> _FakeEncoding:
+            ids: list[int] = []
+            offsets: list[tuple[int, int]] = []
+            for match in re.finditer(r"[^\s~]+", text):
+                ids.append(hash(match.group(0)) & 0xFFFF)
+                offsets.append((match.start(), match.end()))
+            if add_special_tokens:
+                return _FakeEncoding(
+                    ids=[101, *ids, 102], offsets=[(0, 0), *offsets, (0, 0)]
+                )
+            return _FakeEncoding(ids=ids, offsets=offsets)
+
+    text = "~ alpha beta ~ gamma delta ~ epsilon ~"
+    pieces = split_text_by_tokens(
+        text,
+        _SkippingTokenizer(),
+        max_tokens=4,
+        overlap_tokens=0,
+        special_tokens_overhead=2,
+    )
+    covered = [False] * len(text)
+    pos = 0
+    for chunk_text, _ in pieces:
+        idx = text.find(chunk_text, pos)
+        assert idx != -1
+        for k in range(idx, idx + len(chunk_text)):
+            covered[k] = True
+        pos = idx + 1
+
+    uncovered_non_ws = [
+        text[i] for i, ok in enumerate(covered) if not ok and not text[i].isspace()
+    ]
+    assert uncovered_non_ws == []
+
+
+def test_chunk_corpus_rejects_duplicate_chunk_ids(tmp_path: Path):
+    corpus_path = tmp_path / "corpus.jsonl"
+    chunks_path = tmp_path / "chunks.jsonl"
+    raw1 = tmp_path / "raw1.json"
+    raw1.with_suffix(".meta.json").write_text("{}", encoding="utf-8")
+
+    labels = [
+        _label(
+            "dup-label",
+            raw_file_path=str(raw1),
+            sections={"indications_and_usage": ["Glycemic control indication one."]},
+        ),
+        _label(
+            "dup-label",
+            raw_file_path=str(raw1),
+            sections={"indications_and_usage": ["Glycemic control indication two."]},
+        ),
+    ]
+    corpus_path.write_text(
+        "\n".join(lbl.model_dump_json() for lbl in labels) + "\n", encoding="utf-8"
+    )
+    cfg = ChunkConfig(
+        data_config_path="configs/data.yaml",
+        input_path=str(corpus_path),
+        output_path=str(chunks_path),
+        tokenizer_name="BAAI/bge-small-en-v1.5",
+        tokenizer_cache_dir=str(tmp_path / "cache"),
+        model_max_tokens=512,
+        max_tokens=20,
+        overlap_tokens=4,
+        special_tokens_overhead=2,
+    )
+    with pytest.raises(ValueError, match="Duplicate chunk_id"):
+        chunk_corpus(
+            cfg,
+            tokenizer=FakeTokenizer(),
+            salt_suffixes=("HYDROCHLORIDE",),
+            inactive_ingredients=("WATER",),
+        )

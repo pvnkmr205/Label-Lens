@@ -47,9 +47,10 @@ index:
   tokenizer_name: "BAAI/bge-small-en-v1.5"
   tokenizer_cache_dir: ".cache/tokenizers"
   model_max_tokens: 512
-  # Skip heading-only chunks (3-7 tokens) from the vector index while keeping
+  # Skip heading-only chunks from the vector index while keeping
   # them intact in data/processed/chunks.jsonl.
-  min_chunk_tokens: 10
+  heading_max_words: 12
+  header_format: "Drug: {drug} | Brand: {brand} | Section: {section}\n{text}"
   batch_size: 32
   query_instruction: "Represent this sentence for searching relevant passages: "
   default_top_k: 5

@@ -85,7 +85,8 @@ def _index_cfg(
     index_dir: Path,
     *,
     model_max_tokens: int = 512,
-    min_chunk_tokens: int = 10,
+    heading_max_words: int = 12,
+    header_format: str = "Drug: {drug} | Brand: {brand} | Section: {section}\n{text}",
 ) -> IndexConfig:
     return IndexConfig(
         chunks_path=str(chunks_path),
@@ -98,7 +99,8 @@ def _index_cfg(
         tokenizer_name="BAAI/bge-small-en-v1.5",
         tokenizer_cache_dir=str(index_dir / "tok"),
         model_max_tokens=model_max_tokens,
-        min_chunk_tokens=min_chunk_tokens,
+        heading_max_words=heading_max_words,
+        header_format=header_format,
         batch_size=8,
         query_instruction="Represent this sentence for searching relevant passages: ",
         default_top_k=5,
@@ -133,7 +135,8 @@ def test_load_repo_index_config():
     cfg = load_index_config(Path("configs/index.yaml"))
     assert cfg.model_name == "BAAI/bge-small-en-v1.5"
     assert cfg.model_max_tokens == 512
-    assert cfg.min_chunk_tokens == 10
+    assert cfg.heading_max_words == 12
+    assert "{text}" in cfg.header_format
     assert (
         cfg.query_instruction
         == "Represent this sentence for searching relevant passages: "
@@ -175,7 +178,7 @@ def test_build_index_skips_headings_prepends_header_and_keeps_text_unchanged(
     original_chunks_text = "\n".join(r.model_dump_json() for r in rows) + "\n"
     chunks_path.write_text(original_chunks_text, encoding="utf-8")
 
-    cfg = _index_cfg(chunks_path, index_dir, min_chunk_tokens=10)
+    cfg = _index_cfg(chunks_path, index_dir)
     embedder = FakeEmbedder()
     summary = build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
 
@@ -221,7 +224,7 @@ def test_build_index_rejects_passage_exceeding_model_max_tokens(tmp_path: Path):
         text=" ".join(["word"] * 10),
     )
     chunks_path.write_text(chunk.model_dump_json() + "\n", encoding="utf-8")
-    cfg = _index_cfg(chunks_path, index_dir, model_max_tokens=15, min_chunk_tokens=10)
+    cfg = _index_cfg(chunks_path, index_dir, model_max_tokens=15)
 
     with pytest.raises(ValueError, match="exceeding model_max_tokens=15"):
         build_index(cfg, embedder=FakeEmbedder(), tokenizer=FakeTokenizer())
@@ -284,3 +287,142 @@ def test_search_prepends_bge_instruction_only_to_queries_and_ranks_matches(
     assert "section=warnings_and_cautions" in formatted
     assert "score=" in formatted
     assert ("x" * 240) not in formatted
+
+
+def test_build_and_load_index_verify_manifest_hash_model_and_header(tmp_path: Path):
+    from dataclasses import replace
+
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    rows = [
+        _chunk(
+            "met-1",
+            drug="METFORMIN",
+            brand="Metformin",
+            section="boxed_warning",
+            token_count=15,
+            text="WARNING: LACTIC ACIDOSIS risk in patients.",
+        )
+    ]
+    chunks_path.write_text(rows[0].model_dump_json() + "\n", encoding="utf-8")
+
+    cfg = _index_cfg(chunks_path, index_dir)
+    embedder = FakeEmbedder()
+    build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+
+    manifest = json.loads((index_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "chunks_sha256" in manifest and len(manifest["chunks_sha256"]) == 64
+    assert manifest["model_name"] == cfg.model_name
+    assert manifest["header_format"] == cfg.header_format
+
+    # Mismatched model name
+    with pytest.raises(ValueError, match="model"):
+        load_dense_index(replace(cfg, model_name="other/embedder"), embedder=embedder)
+
+    # Mismatched header format
+    with pytest.raises(ValueError, match="header"):
+        load_dense_index(
+            replace(cfg, header_format="Drug={drug} | {text}"), embedder=embedder
+        )
+
+    # Modified chunks.jsonl (hash mismatch)
+    chunks_path.write_text(
+        rows[0].model_copy(update={"text": "Modified text."}).model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="chunks"):
+        load_dense_index(cfg, embedder=embedder)
+
+
+def test_build_index_skips_only_headings_never_short_sentences(tmp_path: Path):
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    rows = [
+        _chunk(
+            "h-1",
+            drug="GLYBURIDE",
+            brand="Glyburide",
+            section="precautions",
+            token_count=3,
+            text="PRECAUTIONS",
+        ),
+        _chunk(
+            "h-2",
+            drug="METFORMIN",
+            brand="Metformin",
+            section="pregnancy",
+            token_count=5,
+            text="8.1 Pregnancy",
+        ),
+        _chunk(
+            "h-3",
+            drug="SITAGLIPTIN",
+            brand="Januvia",
+            section="use_in_specific_populations",
+            token_count=7,
+            text="8 USE IN SPECIFIC POPULATIONS",
+        ),
+        _chunk(
+            "s-1",
+            drug="METFORMIN",
+            brand="Metformin",
+            section="contraindications",
+            token_count=6,
+            text="Avoid use in severe renal disease.",
+        ),
+        _chunk(
+            "s-2",
+            drug="SITAGLIPTIN",
+            brand="Januvia",
+            section="dosage_and_administration",
+            token_count=6,
+            text="Take once daily with meals.",
+        ),
+    ]
+    chunks_path.write_text(
+        "\n".join(r.model_dump_json() for r in rows) + "\n", encoding="utf-8"
+    )
+    cfg = _index_cfg(chunks_path, index_dir)
+    embedder = FakeEmbedder()
+    summary = build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+
+    assert [s.chunk_id for s in summary.skipped_chunks] == ["h-1", "h-2", "h-3"]
+    assert summary.indexed_count == 2
+
+
+def test_build_and_load_index_reject_duplicate_chunk_ids(tmp_path: Path):
+    chunks_path = tmp_path / "chunks.jsonl"
+    index_dir = tmp_path / "faiss"
+    c1 = _chunk(
+        "dup-id",
+        drug="METFORMIN",
+        brand="Metformin",
+        section="boxed_warning",
+        token_count=12,
+        text="Lactic acidosis warning sentence one.",
+    )
+    c2 = _chunk(
+        "dup-id",
+        drug="METFORMIN",
+        brand="Metformin",
+        section="warnings",
+        token_count=12,
+        text="Lactic acidosis warning sentence two.",
+    )
+    chunks_path.write_text(
+        c1.model_dump_json() + "\n" + c2.model_dump_json() + "\n", encoding="utf-8"
+    )
+    cfg = _index_cfg(chunks_path, index_dir)
+    with pytest.raises(ValueError, match="Duplicate chunk_id"):
+        build_index(cfg, embedder=FakeEmbedder(), tokenizer=FakeTokenizer())
+
+    # Also reject duplicates if index metadata file was tampered with
+    chunks_path.write_text(c1.model_dump_json() + "\n", encoding="utf-8")
+    embedder = FakeEmbedder()
+    build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+    stored_path = index_dir / cfg.metadata_filename
+    stored_path.write_text(
+        c1.model_dump_json() + "\n" + c2.model_dump_json() + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Duplicate chunk_id"):
+        load_dense_index(cfg, embedder=embedder)
