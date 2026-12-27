@@ -14,6 +14,7 @@ from labellens.eval.draft_dev import (
     load_dev_questions_config,
     save_dev_questions,
     validate_dev_questions,
+    validate_reviewed_dev_questions,
 )
 from labellens.index.chunk import ChunkRecord
 from labellens.llm import LLMResponse
@@ -219,3 +220,49 @@ def test_validate_dev_questions_rejects_missing_or_invalid_gold_ids(tmp_path: Pa
 
     review = format_review_markdown(bad_nonempty_unanswerable, chunks_by_id)
     assert "Price?" in review
+
+
+def test_validate_reviewed_dev_questions_checks_reviewed_by_and_duplicates(
+    tmp_path: Path,
+):
+    chunks = _sample_chunks()
+    chunks_by_id = {c.chunk_id: c for c in chunks}
+    cfg = _test_cfg(tmp_path)
+
+    valid_reviewed = [
+        DevQuestion(
+            id="q1",
+            type="single_fact",
+            question="What does Metformin warn about?",
+            expected_behaviour="answer_with_citations",
+            reference_answer="Lactic acidosis.",
+            gold_chunk_ids=[chunks[0].chunk_id],
+            reviewed=True,
+            reviewed_by="codex",
+        ),
+        DevQuestion(
+            id="q2",
+            type="unclear_or_missing_drug",
+            question="What is the Zituvio dose?",
+            expected_behaviour="decline_missing_or_unclear_drug",
+            reference_answer="Zituvio is missing from the corpus.",
+            gold_chunk_ids=[],
+            reviewed=True,
+            reviewed_by="codex",
+        ),
+    ]
+    validate_reviewed_dev_questions(valid_reviewed, chunks_by_id, cfg)
+    md = format_review_markdown(valid_reviewed, chunks_by_id)
+    assert "reviewed_by: codex" in md
+
+    missing_reviewer = [valid_reviewed[0].model_copy(update={"reviewed_by": None})]
+    with pytest.raises(ValueError, match="reviewed_by"):
+        validate_reviewed_dev_questions(missing_reviewer, chunks_by_id, cfg)
+
+    dup_gold = [
+        valid_reviewed[0].model_copy(
+            update={"gold_chunk_ids": [chunks[0].chunk_id, chunks[0].chunk_id]}
+        )
+    ]
+    with pytest.raises(ValueError, match="Duplicate gold_chunk_id"):
+        validate_reviewed_dev_questions(dup_gold, chunks_by_id, cfg)

@@ -44,7 +44,7 @@ _TABLE_NOISE_RE = re.compile(r"\(n=\d+\)|\(\s*%\s*\)")
 
 
 class DevQuestion(BaseModel):
-    """Schema for one drafted development benchmark question."""
+    """Schema for one drafted or reviewed development benchmark question."""
 
     id: str
     type: QuestionType
@@ -53,6 +53,7 @@ class DevQuestion(BaseModel):
     reference_answer: str
     gold_chunk_ids: list[str] = Field(default_factory=list)
     reviewed: bool = False
+    reviewed_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -682,8 +683,11 @@ def validate_dev_questions(
     questions: Sequence[DevQuestion],
     chunks_by_id: Mapping[str, ChunkRecord],
     config: DevQuestionsConfig,
+    *,
+    require_reviewed: bool = False,
+    require_exact_counts: bool = True,
 ) -> None:
-    """Validate counts, unique IDs, gold chunk ID existence, and type invariants."""
+    """Validate IDs, gold chunk IDs, type invariants, and review metadata."""
     seen_ids: set[str] = set()
     type_counts: Counter[str] = Counter()
 
@@ -699,7 +703,12 @@ def validate_dev_questions(
             raise ValueError(
                 f"Unexpected expected_behaviour {q.expected_behaviour!r} for {q.id}"
             )
-        if q.reviewed is not False:
+        if require_reviewed:
+            if q.reviewed is not True:
+                raise ValueError(f"Reviewed question {q.id} must have reviewed=True")
+            if not q.reviewed_by or not q.reviewed_by.strip():
+                raise ValueError(f"Reviewed question {q.id} must set reviewed_by")
+        elif q.reviewed is not False:
             raise ValueError(f"Drafted question {q.id} must have reviewed=False")
 
         type_counts[q.type] += 1
@@ -713,6 +722,8 @@ def validate_dev_questions(
 
         if not q.gold_chunk_ids:
             raise ValueError(f"Question {q.id} ({q.type}) must have gold_chunk_ids")
+        if len(set(q.gold_chunk_ids)) != len(q.gold_chunk_ids):
+            raise ValueError(f"Duplicate gold_chunk_id in {q.id}")
         for cid in q.gold_chunk_ids:
             if cid not in chunks_by_id:
                 raise ValueError(f"Gold chunk_id not found in indexed chunks: {cid}")
@@ -725,14 +736,15 @@ def validate_dev_questions(
         if q.type == "two_drug_comparison" and len({c.drug for c in resolved}) < 2:
             raise ValueError(f"Comparison question {q.id} needs >= 2 distinct drugs")
 
-    for qtype, expected_count in config.counts.items():
-        actual = type_counts.get(qtype, 0)
-        if actual != expected_count:
-            raise ValueError(
-                f"Count mismatch for {qtype}: expected {expected_count}, got {actual}"
-            )
+    if require_exact_counts:
+        for qtype, expected_count in config.counts.items():
+            actual = type_counts.get(qtype, 0)
+            if actual != expected_count:
+                raise ValueError(
+                    f"Count mismatch for {qtype}: expected {expected_count}, got {actual}"
+                )
 
-    if config.counts.get("unclear_or_missing_drug", 0) > 0:
+    if type_counts.get("unclear_or_missing_drug", 0) > 0:
         missing_q_text = " ".join(
             q.question.lower() for q in questions if q.type == "unclear_or_missing_drug"
         )
@@ -743,16 +755,39 @@ def validate_dev_questions(
                 )
 
 
+def validate_reviewed_dev_questions(
+    questions: Sequence[DevQuestion],
+    chunks_by_id: Mapping[str, ChunkRecord],
+    config: DevQuestionsConfig,
+) -> None:
+    """Validate an AI- or human-reviewed dev question set after edits/drops."""
+    validate_dev_questions(
+        questions,
+        chunks_by_id,
+        config,
+        require_reviewed=True,
+        require_exact_counts=False,
+    )
+
+
 def format_review_markdown(
     questions: Sequence[DevQuestion],
     chunks_by_id: Mapping[str, ChunkRecord],
 ) -> str:
     """Format a human-readable review document pairing each question with its gold passages."""
     counts = Counter(q.type for q in questions)
+    reviewed_count = sum(1 for q in questions if q.reviewed)
+    reviewers = sorted({q.reviewed_by for q in questions if q.reviewed_by})
+    if reviewed_count == 0:
+        status_note = "all `reviewed=false`"
+    elif reviewers:
+        status_note = f"{reviewed_count} reviewed; reviewed_by: {', '.join(reviewers)}"
+    else:
+        status_note = f"{reviewed_count} reviewed"
     lines: list[str] = [
         "# Development Questions Review",
         "",
-        f"Total questions: {len(questions)} (all `reviewed=false`)",
+        f"Total questions: {len(questions)} ({status_note})",
         "",
         "## Counts by Type",
         "",
@@ -762,6 +797,9 @@ def format_review_markdown(
     lines.append("")
 
     for q in questions:
+        reviewed_str = f"`{str(q.reviewed).lower()}`"
+        if q.reviewed_by:
+            reviewed_str += f" (reviewed_by: `{q.reviewed_by}`)"
         lines.extend(
             [
                 "---",
@@ -770,7 +808,7 @@ def format_review_markdown(
                 f"- **Question:** {q.question}",
                 f"- **Expected behaviour:** `{q.expected_behaviour}`",
                 f"- **Reference answer:** {q.reference_answer}",
-                f"- **Reviewed:** `{str(q.reviewed).lower()}`",
+                f"- **Reviewed:** {reviewed_str}",
             ]
         )
         if not q.gold_chunk_ids:

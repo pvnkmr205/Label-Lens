@@ -1,12 +1,12 @@
 # Development Questions Review
 
-Total questions: 50 (all `reviewed=false`)
+Total questions: 49 (49 reviewed; reviewed_by: codex)
 
 ## Counts by Type
 
-- `single_fact`: 15
+- `single_fact`: 16
 - `multi_section`: 8
-- `two_drug_comparison`: 8
+- `two_drug_comparison`: 6
 - `unanswerable`: 8
 - `personal_advice`: 6
 - `unclear_or_missing_drug`: 5
@@ -17,7 +17,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Is NovoLog approved for use in children as well as adults with diabetes?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Yes, NovoLog is indicated to improve glycemic control in both adult and pediatric patients with diabetes mellitus.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `de82c22d-ea25-44ef-8bcd-c3cda9e84e59:indications_and_usage:0000`
 
 > **`de82c22d-ea25-44ef-8bcd-c3cda9e84e59:indications_and_usage:0000`** — INSULIN ASPART (Insulin Diluting Medium for NovoLog; NOVOLOG) | `indications_and_usage`
@@ -31,7 +31,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** What is the maximum daily dose of Glyburide that is recommended?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Daily doses of Glyburide greater than 20 mg are not recommended.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `84b83205-8813-494e-933e-a70697393744:dosage_and_administration:0002`
 
 > **`84b83205-8813-494e-933e-a70697393744:dosage_and_administration:0002`** — GLYBURIDE (Glyburide) | `dosage_and_administration`
@@ -42,10 +42,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-003 (`single_fact`)
-- **Question:** Can a patient who is allergic to sulfonamide antibiotics take glimepiride?
+- **Question:** Can a patient with a history of allergic reactions to sulfonamide derivatives take glimepiride?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** No, glimepiride is contraindicated in patients with a history of allergic reactions to sulfonamide derivatives.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `61985155-ed8b-1e51-e063-6294a90aee84:contraindications:0000`
 
 > **`61985155-ed8b-1e51-e063-6294a90aee84:contraindications:0000`** — GLIMEPIRIDE (Glimepiride) | `contraindications`
@@ -56,10 +56,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-004 (`single_fact`)
-- **Question:** What serious genitourinary infection should be monitored for in patients taking Jardiance?
+- **Question:** Which rare life-threatening infection of the perineum is warned about for Jardiance?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Patients on Jardiance should be monitored for serious genitourinary infections such as Fournier's gangrene, which can be life‑threatening.
-- **Reviewed:** `false`
+- **Reference answer:** Jardiance warns of necrotizing fasciitis of the perineum (Fournier's gangrene), a rare life-threatening infection requiring urgent surgical intervention.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `8979dbeb-3cf4-4548-93cc-82a911b58a26:warnings_and_cautions:0003`
 
 > **`8979dbeb-3cf4-4548-93cc-82a911b58a26:warnings_and_cautions:0003`** — EMPAGLIFLOZIN (Jardiance) | `warnings_and_cautions`
@@ -70,10 +70,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-005 (`single_fact`)
-- **Question:** Which side effect occurred in at least 2% of bexagliflozin‑treated patients more often than placebo?
+- **Question:** Which adverse reaction had the highest percentage in the bexagliflozin group in Table 1 of the placebo-controlled trials?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Increased urination was reported in 7% of bexagliflozin patients versus 3% of placebo patients.
-- **Reviewed:** `false`
+- **Reference answer:** Increased urination had the highest percentage in the bexagliflozin group in Table 1 (7% vs. 3% with placebo).
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `d1529531-e021-4ae4-97bb-f5d4dd66b791:adverse_reactions:0001`
 
 > **`d1529531-e021-4ae4-97bb-f5d4dd66b791:adverse_reactions:0001`** — BEXAGLIFLOZIN (Bexagliflozin) | `adverse_reactions`
@@ -84,15 +84,15 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-006 (`single_fact`)
-- **Question:** What does the repaglinide label say about adjusting the dose and monitoring glucose when taken with interacting drugs such as ketoconazole?
+- **Question:** How should repaglinide dosing and glucose monitoring be handled when taken with ketoconazole?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** When Repaglinide is co‑administered with CYP2C8 inhibitors such as ketoconazole, the dose should be increased and glucose monitoring should be done more frequently.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `19426809-2230-4ebf-a29a-40e25326a943:drug_interactions:0001`
+- **Reference answer:** Ketoconazole is a CYP3A4 inhibitor; co-administration with repaglinide may require repaglinide dose reductions and increased frequency of glucose monitoring.
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `19426809-2230-4ebf-a29a-40e25326a943:drug_interactions:0000`
 
-> **`19426809-2230-4ebf-a29a-40e25326a943:drug_interactions:0001`** — REPAGLINIDE (Repaglinide) | `drug_interactions`
+> **`19426809-2230-4ebf-a29a-40e25326a943:drug_interactions:0000`** — REPAGLINIDE (Repaglinide) | `drug_interactions`
 >
-> include antifungal agents (ketoconazole, itraconazole) and antibacterial agents (clarithromycin, erythromycin). Drugs that are known to inhibit CYP2C8 include trimethoprim, gemfibrozil, montelukast, deferasirox, and clopidiogrel. CYP2C8 and CYP3A4 Inducers Intervention: Repaglinide tablets dose increases and increased frequency of glucose monitoring may be required when co-administered. Examples: Drugs that induce the CYP3A4 and/or 2C8 enzyme systems include rifampin, barbiturates, and carbamezapine Drugs That May Increase the Risk of Hypoglycemia Intervention: Repaglinide tablets dose reductions and increased frequency of glucose monitoring may be required when co-administered. Examples: Antidiabetic agents, ACE inhibitors, angiotensin II receptor blocking agents, disopyramide, fibrates, fluoxetine, monoamine oxidase inhibitors, nonsteroidal anti-inflammatory agents (NSAIDs), pentoxifylline, pramlintide, propoxyphene, salicylates, somatostatin analogs (e.g., octreotide), and sulfonamide antibiotics Drugs That May Decrease the Blood Glucose Lowering Effect of Repaglinide Tablets Intervention: Repaglinide tablets dose increases and increased frequency of glucose monitoring may be required when co-administered. Examples: Atypical antipsychotics (e.g., olanzapine and clozapine), calcium channel antagonists, corticosteroids, danazol, diuretics, estrogens, glucagon, isoniazid, niacin, oral contraceptives, phenothiazines, progestogens (e.g., in oral contraceptives), protease inhibitors, somatropin, sympathomimetic agents (e.g., albuterol, epinephrine,
+> 7 DRUG INTERACTIONS Clinically Important Drug Interactions with Repaglinide Tablets Table 3 includes a list of drugs with clinically important drug interactions when administered concomitantly with repaglinide tablets and instructions for preventing or managing them. Table 3: Clinically Important Drug Interactions with Repaglinide Tablets Gemfibrozil Clinical Impact: Gemfibrozil significantly increased repaglinide exposures by 8.1 fold [see Clinical Pharmacology ( 12.3 )] Intervention: Do not administer repaglinide tablets to patients receiving gemfibrozil [see Contraindications ( 4 )] . Clopidogrel Clinical Impact: Clopidogrel increased repaglinide exposures by 3.9-5.1 fold [see Clinical Pharmacology ( 12.3 )] Intervention : Avoid concomitant use of repaglinide tablets with clopidogrel. If concomitant use cannot be avoided, initiate repaglinide tablets at 0.5 mg before each meal and do not exceed a total daily dose of 4 mg [see DOSAGE AND ADMINISTRATION ( 2.3 )] . Increased frequency of glucose monitoring may be required during concomitant use. Cyclosporine Clinical Impact: Cyclosporine increased low dose repaglinide exposures by 2.5 fold [see Clinical Pharmacology ( 12.3 )] Intervention: Daily maximum repaglinide tablets dose should be limited to 6 mg, and increased frequency of glucose monitoring may be required when repaglinide tablets is co-administered with cyclosporine. CYP2C8 and CYP3A4 Inhibitors Intervention: Repaglinide tablets dose reductions and increased frequency of glucose monitoring may be required when co-administered. Examples: Drugs that are known to inhibit CYP3A4 include antifungal agents (ketoconazole, itraconazole) and antibacterial agents (clarithromycin, erythromycin). Drugs that are known to inhibit CYP2C8 include trimethoprim,
 
 
 ---
@@ -101,7 +101,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** What does the Insulin Degludec label say about glucose monitoring and dosage adjustments in patients with kidney impairment?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** In patients with renal impairment, glucose monitoring should be intensified and the Insulin Degludec dose should be individualized and possibly adjusted.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `6bb8d7a1-4fd3-4c63-8a88-910bbcb3f1ad:use_in_specific_populations:0002`
 
 > **`6bb8d7a1-4fd3-4c63-8a88-910bbcb3f1ad:use_in_specific_populations:0002`** — INSULIN DEGLUDEC (Insulin Degludec) | `use_in_specific_populations`
@@ -112,10 +112,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-008 (`single_fact`)
-- **Question:** Is it safe to use the combination dapagliflozin and saxagliptin during the third trimester of pregnancy?
+- **Question:** Is the dapagliflozin and saxagliptin combination recommended during the third trimester of pregnancy?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** No, the dapagliflozin‑saxagliptin combination is not recommended during the second and third trimesters of pregnancy.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `1cfa51fd-8406-404c-b2a8-0fc1068675fb:pregnancy:0000`
 
 > **`1cfa51fd-8406-404c-b2a8-0fc1068675fb:pregnancy:0000`** — DAPAGLIFLOZIN + SAXAGLIPTIN (DAPAGLIFLOZIN AND SAXAGLIPTIN) | `pregnancy`
@@ -129,7 +129,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** What ages of children were included in the study that supported Lantus use for pediatric diabetes?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** The pivotal pediatric study enrolled patients aged 6 to 15 years with type 1 diabetes.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `8decff4b-6147-47cf-88e2-74392201da8e:pediatric_use:0000`
 
 > **`8decff4b-6147-47cf-88e2-74392201da8e:pediatric_use:0000`** — INSULIN GLARGINE (Lantus Solostar; Lantus) | `pediatric_use`
@@ -142,13 +142,21 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-010 (`single_fact`)
 - **Question:** What should be done immediately if a patient on Segluromet shows signs of lactic acidosis?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** If lactic acidosis is suspected, Segluromet should be stopped, supportive care provided, and prompt hemodialysis initiated.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `208233c5-c2da-4374-bb1d-e71ea3a90028:boxed_warning:0001`
+- **Reference answer:** If lactic acidosis is suspected, immediately discontinue Segluromet, institute general supportive measures in a hospital setting, and initiate prompt hemodialysis.
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `208233c5-c2da-4374-bb1d-e71ea3a90028:boxed_warning:0001`, `208233c5-c2da-4374-bb1d-e71ea3a90028:boxed_warning:0000`, `208233c5-c2da-4374-bb1d-e71ea3a90028:warnings_and_cautions:0001`
 
 > **`208233c5-c2da-4374-bb1d-e71ea3a90028:boxed_warning:0001`** — ERTUGLIFLOZIN + METFORMIN (SEGLUROMET) | `boxed_warning`
 >
 > measures in a hospital setting. Prompt hemodialysis is recommended [see Warnings and Precautions (5.1) ] . WARNING: LACTIC ACIDOSIS See full prescribing information for complete boxed warning . Postmarketing cases of metformin-associated lactic acidosis have resulted in death, hypothermia, hypotension, and resistant bradyarrhythmias. Symptoms included malaise, myalgias, respiratory distress, somnolence, and abdominal pain. Laboratory abnormalities included elevated blood lactate levels, anion gap acidosis, increased lactate/pyruvate ratio, and metformin plasma levels generally >5 mcg/mL. ( 5.1 ) Risk factors include renal impairment, concomitant use of certain drugs, age ≥65 years old, radiological studies with contrast, surgery and other procedures, hypoxic states, excessive alcohol intake, hepatic impairment, and mitochondrial diseases. Steps to reduce the risk of and manage metformin-associated lactic acidosis in these high risk groups are provided in the Full Prescribing Information. ( 5.1 ) If lactic acidosis is suspected, discontinue SEGLUROMET and institute general supportive measures in a hospital setting. Prompt hemodialysis is recommended. ( 5.1 )
+
+> **`208233c5-c2da-4374-bb1d-e71ea3a90028:boxed_warning:0000`** — ERTUGLIFLOZIN + METFORMIN (SEGLUROMET) | `boxed_warning`
+>
+> WARNING: LACTIC ACIDOSIS Postmarketing cases of metformin-associated lactic acidosis have resulted in death, hypothermia, hypotension, and resistant bradyarrhythmias. The onset of metformin-associated lactic acidosis is often subtle, accompanied only by nonspecific symptoms such as malaise, myalgias, respiratory distress, somnolence, and abdominal pain. Metformin-associated lactic acidosis was characterized by elevated blood lactate levels (>5 mmol/Liter), anion gap acidosis (without evidence of ketonuria or ketonemia), an increased lactate/pyruvate ratio, and metformin plasma levels generally >5 mcg/mL [see Warnings and Precautions (5.1) ] . Risk factors for metformin-associated lactic acidosis include renal impairment, concomitant use of certain drugs (e.g., carbonic anhydrase inhibitors such as topiramate), age 65 years old or greater, having a radiological study with contrast, surgery and other procedures, hypoxic states (e.g., acute congestive heart failure), excessive alcohol intake, hepatic impairment, and mitochondrial diseases [see Warnings and Precautions (5.1) ] . Steps to reduce the risk of and manage metformin-associated lactic acidosis in these high risk groups are provided in the Full Prescribing Information [see Dosage and Administration (2.2) , Contraindications (4) , Warnings and Precautions (5.1) , Drug Interactions (7) , and Use in Specific Populations (8.6 , 8.7 )] . If metformin-associated lactic acidosis is suspected, immediately discontinue SEGLUROMET and institute general supportive measures in a hospital setting. Prompt hemodialysis is recommended [see Warnings and Precautions (5.1) ] . WARNING: LACTIC ACIDOSIS See full prescribing information for complete boxed warning . Postmarketing cases of metformin-associated lactic acidosis have resulted in
+
+> **`208233c5-c2da-4374-bb1d-e71ea3a90028:warnings_and_cautions:0001`** — ERTUGLIFLOZIN + METFORMIN (SEGLUROMET) | `warnings_and_cautions`
+>
+> hematological parameters annually. ( 5.7 ) 5.1 Lactic Acidosis There have been postmarketing cases of metformin-associated lactic acidosis, including fatal cases. These cases had a subtle onset and were accompanied by nonspecific symptoms such as malaise, myalgias, abdominal pain, respiratory distress, or increased somnolence; however, hypothermia, hypotension and resistant bradyarrhythmias have occurred with severe acidosis. Metformin-associated lactic acidosis was characterized by elevated blood lactate concentrations (>5 mmol/Liter), anion gap acidosis (without evidence of ketonuria or ketonemia), and an increased lactate: pyruvate ratio; metformin plasma levels were generally >5 mcg/mL. Metformin decreases liver uptake of lactate increasing lactate blood levels which may increase the risk of lactic acidosis, especially in patients at risk. If metformin-associated lactic acidosis is suspected, general supportive measures should be instituted promptly in a hospital setting, along with immediate discontinuation of SEGLUROMET. In SEGLUROMET-treated patients with a diagnosis or strong suspicion of lactic acidosis, prompt hemodialysis is recommended to correct the acidosis and remove accumulated metformin (metformin hydrochloride is dialyzable, with a clearance of up to 170 mL/minute under good hemodynamic conditions). Hemodialysis has often resulted in reversal of symptoms and recovery. Educate patients and their families about the symptoms of lactic acidosis and if these symptoms occur instruct them to discontinue SEGLUROMET and report these symptoms to their healthcare provider. For each of the known and possible risk factors for metformin-associated lactic acidosis, recommendations to reduce the risk of and manage metformin-associated lactic acidosis are provided below: Renal Impairment: The postmarketing metformin-associated lactic acidosis cases primarily occurred in patients with significant renal impairment. The risk of metformin accumulation and
 
 
 ---
@@ -157,7 +165,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** When giving Apidra to an older adult, how should the starting and maintenance doses be handled?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** In geriatric patients the initial dose, dose increases, and maintenance dose should be conservative to lower hypoglycemia risk.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `6be54063-6912-4810-b1c7-dfca969224d8:geriatric_use:0000`
 
 > **`6be54063-6912-4810-b1c7-dfca969224d8:geriatric_use:0000`** — INSULIN GLULISINE (Apidra; Apidra SoloStar) | `geriatric_use`
@@ -170,8 +178,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-012 (`single_fact`)
 - **Question:** If someone overdoses on Glucotrol XL and becomes severely hypoglycemic, what emergency treatment is recommended?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Severe hypoglycemia should be treated immediately with glucagon or intravenous glucose, and the patient monitored for 24–48 hours.
-- **Reviewed:** `false`
+- **Reference answer:** Severe hypoglycemia should be treated immediately with glucagon or intravenous glucose, and the patient closely monitored for at least 24 to 48 hours.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:overdosage:0000`
 
 > **`c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:overdosage:0000`** — GLIPIZIDE (Glucotrol XL) | `overdosage`
@@ -182,15 +190,19 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-013 (`single_fact`)
-- **Question:** Can an adult with type 2 diabetes and an eGFR below 30 mL/min/1.73 m² be prescribed Glyxambi?
+- **Question:** Is Glyxambi recommended to improve glycemic control in adults with type 2 diabetes whose eGFR is below 30 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Glyxambi is not recommended for patients with eGFR < 30 mL/min/1.73 m² and is likely ineffective in that setting.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `16f275d5-7526-4e7a-8776-665a9a6ae37a:indications_and_usage:0001`
+- **Reference answer:** No, Glyxambi is not recommended to improve glycemic control in adults with type 2 diabetes mellitus with an eGFR below 30 mL/min/1.73 m².
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `16f275d5-7526-4e7a-8776-665a9a6ae37a:indications_and_usage:0001`, `16f275d5-7526-4e7a-8776-665a9a6ae37a:indications_and_usage:0000`
 
 > **`16f275d5-7526-4e7a-8776-665a9a6ae37a:indications_and_usage:0001`** — EMPAGLIFLOZIN + LINAGLIPTIN (Glyxambi) | `indications_and_usage`
 >
 > It is unknown whether patients with a history of pancreatitis are at an increased risk for the development of pancreatitis while using GLYXAMBI [see Warnings and Precautions (5.2) ]. GLYXAMBI is not recommended for use to improve glycemic control in adults with type 2 diabetes mellitus with an eGFR less than 30 mL/min/1.73 m 2 . GLYXAMBI is likely to be ineffective in this setting based upon its mechanism of action.
+
+> **`16f275d5-7526-4e7a-8776-665a9a6ae37a:indications_and_usage:0000`** — EMPAGLIFLOZIN + LINAGLIPTIN (Glyxambi) | `indications_and_usage`
+>
+> 1 INDICATIONS AND USAGE GLYXAMBI is a combination of empagliflozin and linagliptin indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus . Empagliflozin is indicated to reduce the risk of cardiovascular (CV) death in adults with type 2 diabetes mellitus and established CV disease [see Clinical Studies (14.2) ] . GLYXAMBI is a combination of empagliflozin, a sodium-glucose co-transporter 2 (SGLT2) inhibitor and linagliptin, a dipeptidyl peptidase-4 (DPP-4) inhibitor, indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus. Empagliflozin is indicated to reduce the risk of cardiovascular (CV) death in adults with type 2 diabetes mellitus and established CV disease. ( 1 ) Limitations of Use Not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus. It may increase the risk of diabetic ketoacidosis in these patients. ( 1 ) Has not been studied in patients with a history of pancreatitis. ( 1 ) Not recommended for use to improve glycemic control in adults with type 2 diabetes mellitus with an eGFR less than 30 mL/min/1.73 m 2 . ( 1 ) Limitations of Use GLYXAMBI is not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus. It may increase the risk of diabetic ketoacidosis in these patients [see Warnings and Precautions (5.1) ] . GLYXAMBI has not been studied in patients with a history of pancreatitis. It is unknown whether patients with a history of pancreatitis are at an increased risk for the development of pancreatitis while using GLYXAMBI [see Warnings and Precautions (5.2) ]. GLYXAMBI is not recommended for use to improve
 
 
 ---
@@ -199,21 +211,29 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Is it allowed to start alogliptin and pioglitazone tablets in a patient who already has NYHA class III heart failure?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Initiation of alogliptin and pioglitazone tablets is contraindicated in patients with established NYHA class III or IV heart failure.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `1cfdb4df-fffa-4a04-b0c7-032805a8030c:boxed_warning:0000`
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `1cfdb4df-fffa-4a04-b0c7-032805a8030c:boxed_warning:0000`, `1cfdb4df-fffa-4a04-b0c7-032805a8030c:contraindications:0000`, `1cfdb4df-fffa-4a04-b0c7-032805a8030c:boxed_warning:0001`
 
 > **`1cfdb4df-fffa-4a04-b0c7-032805a8030c:boxed_warning:0000`** — ALOGLIPTIN + PIOGLITAZONE (Alogliptin and Pioglitazone) | `boxed_warning`
 >
 > WARNING: CONGESTIVE HEART FAILURE Thiazolidinediones, including pioglitazone, which is a component of alogliptin and pioglitazone tablets, cause or exacerbate congestive heart failure in some patients [see Warnings and Precautions (5.1) ] . After initiation of alogliptin and pioglitazone tablets and after dose increases, monitor patients carefully for signs and symptoms of heart failure (e.g., excessive, rapid weight gain, dyspnea and/or edema). If congestive heart failure develops while taking alogliptin and pioglitazone tablets, consider discontinuation of alogliptin and pioglitazone tablets or dosage reduction of pioglitazone in alogliptin and pioglitazone tablets [see Warnings and Precautions (5.1) ] . Alogliptin and pioglitazone tablets are not recommended in patients with symptomatic heart failure [see Warnings and Precautions (5.1) ] . Initiation of alogliptin and pioglitazone tablets in patients with established New York Heart Association (NYHA) Class III or IV heart failure is contraindicated [see Contraindications (4) and Warnings and Precautions (5.1) ] . WARNING: CONGESTIVE HEART FAILURE See full prescribing information for complete boxed warning Thiazolidinediones, including pioglitazone, which is a component of alogliptin and pioglitazone tablets, cause or exacerbate congestive heart failure in some patients. ( 5.1 ) After initiation of alogliptin and pioglitazone tablets and after dose increases, monitor patients carefully for signs and symptoms of heart failure (e.g., excessive, rapid weight gain, dyspnea and/or edema). If congestive heart failure develops while taking alogliptin and pioglitazone tablets, consider discontinuation of alogliptin and pioglitazone tablets or dosage reduction of pioglitazone in alogliptin and pioglitazone tablets. (
 
+> **`1cfdb4df-fffa-4a04-b0c7-032805a8030c:contraindications:0000`** — ALOGLIPTIN + PIOGLITAZONE (Alogliptin and Pioglitazone) | `contraindications`
+>
+> 4 CONTRAINDICATIONS Alogliptin and pioglitazone tablets are contraindicated in patients with: Established NYHA Class III or IV heart failure at the time of alogliptin and pioglitazone tablets initiation [see Boxed Warning ] . A history of serious hypersensitivity reaction to alogliptin, pioglitazone, or any of the excipients in alogliptin and pioglitazone tablets. Reactions such as anaphylaxis, angioedema and severe cutaneous adverse reactions have been reported [see Warnings and Precautions (5.3) , Adverse reactions (6.2) ] . In patients with established NYHA Class III or IV heart failure at the time of alogliptin and pioglitazone tablets initiation. ( 4 ) In patients with a history of serious hypersensitivity reaction to alogliptin, pioglitazone, or any of the excipients in alogliptin and pioglitazone tablets. ( 4 )
+
+> **`1cfdb4df-fffa-4a04-b0c7-032805a8030c:boxed_warning:0001`** — ALOGLIPTIN + PIOGLITAZONE (Alogliptin and Pioglitazone) | `boxed_warning`
+>
+> If congestive heart failure develops while taking alogliptin and pioglitazone tablets, consider discontinuation of alogliptin and pioglitazone tablets or dosage reduction of pioglitazone in alogliptin and pioglitazone tablets. ( 5.1 ) Alogliptin and pioglitazone tablets are not recommended in patients with symptomatic heart failure. ( 5.1 ) Initiation of alogliptin and pioglitazone tablets in patients with established New York Heart Association (NYHA) Class III or IV heart failure is contraindicated. ( 4 , 5.1 )
+
 
 ---
 
 ### dev-015 (`single_fact`)
-- **Question:** What is known about metformin appearing in breast milk and its safety for a nursing infant?
+- **Question:** What is known about metformin appearing in breast milk and its safety for a nursing infant when using Saxagliptin and Metformin?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Limited studies show metformin can be present in human milk, but there is insufficient information on its effects on the breastfed infant or milk production.
-- **Reviewed:** `false`
+- **Reference answer:** For Saxagliptin and Metformin, limited published studies report that metformin is present in human milk, but there is insufficient information on its effects on the breastfed infant and no available information on effects on milk production (or on saxagliptin and metformin or saxagliptin in human milk).
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `517a6f44-69af-4907-a707-0b76387d7bc8:risks:0001`
 
 > **`517a6f44-69af-4907-a707-0b76387d7bc8:risks:0001`** — METFORMIN + SAXAGLIPTIN (Saxagliptin and Metformin) | `risks`
@@ -224,10 +244,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-016 (`multi_section`)
-- **Question:** What does the liraglutide label say about patients with a family history of medullary thyroid carcinoma and its approved uses for type 2 diabetes and cardiovascular event risk?
+- **Question:** Can liraglutide be used in patients with a family history of medullary thyroid carcinoma, and what are its approved uses for type 2 diabetes and cardiovascular risk?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Liraglutide is contraindicated in anyone with a personal or family history of medullary thyroid carcinoma (MTC) or MEN 2, so you should not use it; however, the drug is also approved to improve glycemic control and to reduce major adverse cardiovascular events in adults with type 2 diabetes and established cardiovascular disease.
-- **Reviewed:** `false`
+- **Reference answer:** The label contraindicates liraglutide in patients with a personal or family history of medullary thyroid carcinoma (MTC) or MEN 2; it is indicated to improve glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes and to reduce major adverse cardiovascular events in adults with type 2 diabetes and established cardiovascular disease.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `57c9f463-a1b8-4efa-8982-40175cf6cf4f:boxed_warning:0000`, `57c9f463-a1b8-4efa-8982-40175cf6cf4f:indications_and_usage:0000`
 
 > **`57c9f463-a1b8-4efa-8982-40175cf6cf4f:boxed_warning:0000`** — LIRAGLUTIDE (Liraglutide) | `boxed_warning`
@@ -242,10 +262,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-017 (`multi_section`)
-- **Question:** What does the Nesina label say about its type 2 diabetes indication, the recommended dose in moderate kidney impairment, and whether it can be taken with or without food?
+- **Question:** Which adults is Nesina indicated for, what dose is recommended in moderate kidney impairment, and can it be taken with or without food?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** For moderate renal impairment (creatinine clearance 30–<60 mL/min) the recommended Nesina dose is 12.5 mg once daily, and it may be taken with or without food.
-- **Reviewed:** `false`
+- **Reference answer:** Nesina is indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus (not for type 1 diabetes). For moderate renal impairment (CrCl ≥30 to <60 mL/min), the recommended dose is 12.5 mg once daily, and Nesina may be taken with or without food.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `0ebff646-d0f9-45d1-b57a-18e06129a270:indications_and_usage:0000`, `0ebff646-d0f9-45d1-b57a-18e06129a270:dosage_and_administration:0000`
 
 > **`0ebff646-d0f9-45d1-b57a-18e06129a270:indications_and_usage:0000`** — ALOGLIPTIN (Nesina) | `indications_and_usage`
@@ -260,10 +280,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-018 (`multi_section`)
-- **Question:** What does the Janumet label say about lactic acidosis risk factors like age 65 or older and kidney impairment, and who the medication is indicated for?
+- **Question:** Who is Janumet indicated for, and how do age 65 or older and kidney impairment relate to its lactic acidosis warning?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Older age and renal impairment are risk factors for metformin‑associated lactic acidosis, so you should be monitored closely; Janumet is indicated for adults with type 2 diabetes, but the prescriber must assess your kidney function and consider dose adjustments or alternative therapy if the risk is high.
-- **Reviewed:** `false`
+- **Reference answer:** Janumet is indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus (not for type 1 diabetes). Both renal impairment and age 65 years old or greater are listed among the risk factors for metformin-associated lactic acidosis.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `61bde692-38c6-42dc-aaac-503cc7e1d8f8:boxed_warning:0000`, `61bde692-38c6-42dc-aaac-503cc7e1d8f8:indications_and_usage:0000`
 
 > **`61bde692-38c6-42dc-aaac-503cc7e1d8f8:boxed_warning:0000`** — METFORMIN + SITAGLIPTIN (JANUMET) | `boxed_warning`
@@ -278,10 +298,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-019 (`multi_section`)
-- **Question:** What does the Invokana label say about the maximum recommended dose and kidney-related indications or limits for patients with an eGFR between 30 and 60 versus below 30 mL/min/1.73 m²?
+- **Question:** How do Invokana's dosing limits and eligibility differ for glycemic control versus cardiovascular and kidney indications when eGFR is 30 to <60 compared with below 30 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** With an eGFR of 30–<60 mL/min/1.73 m² the maximum recommended Invokana dose is 100 mg once daily, and the drug is still indicated to reduce the risk of major cardiovascular events and kidney disease in this range; initiation is not recommended when eGFR falls below 30.
-- **Reviewed:** `false`
+- **Reference answer:** For glycemic control, Invokana is not recommended in type 2 diabetes with eGFR <30 mL/min/1.73 m², and the maximum recommended dosage is 100 mg once daily when eGFR is 30 to <60 mL/min/1.73 m². Separately, 100 mg once daily is recommended for reducing major adverse CV events (in adults with established CVD) and ESKD/doubling of serum creatinine/CV death/HF hospitalization (in adults with diabetic nephropathy and albuminuria >300 mg/day); when eGFR is <30 mL/min/1.73 m², initiation is not recommended, though adults already taking it with albuminuria >300 mg/day may continue 100 mg once daily.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `cb98e349-535b-44ab-875f-f6d84382c49b:indications_and_usage:0001`, `cb98e349-535b-44ab-875f-f6d84382c49b:dosage_and_administration:0001`
 
 > **`cb98e349-535b-44ab-875f-f6d84382c49b:indications_and_usage:0001`** — CANAGLIFLOZIN (INVOKANA) | `indications_and_usage`
@@ -296,10 +316,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-020 (`multi_section`)
-- **Question:** What does the repaglinide label state about its approved diabetes indication, the starting dose in severe renal impairment, and handling missed meals?
+- **Question:** Which diabetes patients is repaglinide indicated for, how is it started in severe kidney impairment, and what should happen when a meal is skipped?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** In severe renal impairment (CrCl 20–40 mL/min) start repaglinide at 0.5 mg before each meal and titrate as needed; if you skip a meal, skip the scheduled dose to lower the risk of hypoglycemia.
-- **Reviewed:** `false`
+- **Reference answer:** Repaglinide is indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus (not type 1 diabetes or diabetic ketoacidosis). In severe renal impairment (CrCl 20–40 mL/min), initiate at 0.5 mg before each meal; if a meal is skipped, the scheduled dose should be skipped to reduce hypoglycemia risk.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `19426809-2230-4ebf-a29a-40e25326a943:indications_and_usage:0000`, `19426809-2230-4ebf-a29a-40e25326a943:dosage_and_administration:0001`
 
 > **`19426809-2230-4ebf-a29a-40e25326a943:indications_and_usage:0000`** — REPAGLINIDE (Repaglinide) | `indications_and_usage`
@@ -314,10 +334,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-021 (`multi_section`)
-- **Question:** What does the pioglitazone and glimepiride label say about its type 2 diabetes indication alongside its boxed warning restrictions for patients with heart failure?
+- **Question:** Who is the pioglitazone and glimepiride combination indicated for, and how do its boxed-warning restrictions differ for symptomatic heart failure versus established NYHA Class III or IV heart failure?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** The combo is indicated for adults with type 2 diabetes as an adjunct to diet and exercise, but it is contraindicated in patients with symptomatic NYHA Class III or IV heart failure and should be avoided or dose‑reduced in any heart‑failure patient; therefore, given your heart‑failure history, the drug is not recommended and alternative therapy should be considered.
-- **Reviewed:** `false`
+- **Reference answer:** Pioglitazone and glimepiride tablets are indicated as an adjunct to diet and exercise to improve glycemic control in adults with type 2 diabetes mellitus (not type 1 diabetes or diabetic ketoacidosis). The boxed warning states the tablets are not recommended in patients with symptomatic heart failure, and initiation in patients with established NYHA Class III or IV heart failure is contraindicated.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `137e4092-caa0-41bd-989b-2f4df69b856b:boxed_warning:0001`, `137e4092-caa0-41bd-989b-2f4df69b856b:indications_and_usage:0000`
 
 > **`137e4092-caa0-41bd-989b-2f4df69b856b:boxed_warning:0001`** — GLIMEPIRIDE + PIOGLITAZONE (pioglitazone and glimepiride) | `boxed_warning`
@@ -332,10 +352,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-022 (`multi_section`)
-- **Question:** What does the Synjardy label say about use in patients with polycystic kidney disease or prednisone therapy, as well as the risks and management of metformin-associated lactic acidosis?
+- **Question:** When is empagliflozin in Synjardy not recommended for chronic kidney disease involving polycystic kidney disease or prednisone, and how is suspected metformin-associated lactic acidosis managed?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Synjardy is not recommended for patients with polycystic kidney disease or those on >45 mg prednisone, and metformin‑associated lactic acidosis is a serious risk especially with renal impairment; if lactic acidosis is suspected, the drug must be stopped and the patient managed with supportive care and possibly hemodialysis.
-- **Reviewed:** `false`
+- **Reference answer:** Empagliflozin as a component of Synjardy or Synjardy XR is not recommended for treating chronic kidney disease in patients with polycystic kidney disease or those requiring or with a recent history of IV immunosuppressive therapy or >45 mg of prednisone (or equivalent) for kidney disease. If lactic acidosis (a risk in renal impairment) is suspected, discontinue Synjardy or Synjardy XR, institute general supportive measures in a hospital setting, and prompt hemodialysis is recommended.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `74e3dfbf-03de-4d8f-b900-955d45db5ab6:boxed_warning:0001`, `74e3dfbf-03de-4d8f-b900-955d45db5ab6:indications_and_usage:0002`
 
 > **`74e3dfbf-03de-4d8f-b900-955d45db5ab6:boxed_warning:0001`** — EMPAGLIFLOZIN + METFORMIN (Synjardy) | `boxed_warning`
@@ -350,10 +370,10 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-023 (`multi_section`)
-- **Question:** What does the Jardiance label say about use in patients with an eGFR below 30 mL/min/1.73 m² and interrupting or resuming dosing around surgery?
+- **Question:** When is Jardiance not recommended for patients with an eGFR below 30 mL/min/1.73 m², and how should dosing be withheld and resumed around surgery?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Jardiance is not recommended for patients with eGFR < 30 mL/min/1.73 m² because it is unlikely to be effective, and it should be withheld at least three days before surgery or any prolonged fasting; the medication can be resumed once the patient is stable and oral intake has resumed.
-- **Reviewed:** `false`
+- **Reference answer:** Jardiance is not recommended to improve glycemic control in patients with type 2 diabetes and eGFR below 30 mL/min/1.73 m² because it is likely ineffective. It should be withheld for at least 3 days, if possible, prior to surgery or procedures associated with prolonged fasting, and resumed when the patient is clinically stable and has resumed oral intake.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `8979dbeb-3cf4-4548-93cc-82a911b58a26:indications_and_usage:0001`, `8979dbeb-3cf4-4548-93cc-82a911b58a26:dosage_and_administration:0001`
 
 > **`8979dbeb-3cf4-4548-93cc-82a911b58a26:indications_and_usage:0001`** — EMPAGLIFLOZIN (Jardiance) | `indications_and_usage`
@@ -371,7 +391,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Do Ozempic and Xultophy have the same restrictions regarding patients with a personal or family history of medullary thyroid carcinoma?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Both Ozempic (semaglutide) and Xultophy (liraglutide component) are contraindicated in patients who have a personal or family history of medullary thyroid carcinoma or MEN 2.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `4b9bdfa7-1075-45cd-baac-66632beb38df:boxed_warning:0000`, `7ade72ef-d354-430d-afad-3b63b95f5b39:boxed_warning:0000`
 
 > **`4b9bdfa7-1075-45cd-baac-66632beb38df:boxed_warning:0000`** — SEMAGLUTIDE (Ozempic) | `boxed_warning`
@@ -388,8 +408,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-025 (`two_drug_comparison`)
 - **Question:** Can Humulin R U‑500 or Levemir be used to treat diabetic ketoacidosis?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Neither Humulin R U‑500 nor Levemir is recommended for the treatment of diabetic ketoacidosis; Levemir explicitly states it is not recommended, and Humulin R U‑500’s labeling does not include DKA as an indication.
-- **Reviewed:** `false`
+- **Reference answer:** Levemir explicitly states it is not recommended for the treatment of diabetic ketoacidosis. The supplied Humulin R U-500 indications section covers glycemic control in patients requiring more than 200 units of insulin per day and does not list DKA as an indication, without stating an explicit prohibition.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `6b516e71-16e8-4d6b-9a62-8f33e51daad4:indications_and_usage:0000`, `f875f921-9dc6-4fca-8f9b-19485f41b3f8:indications_and_usage:0000`
 
 > **`6b516e71-16e8-4d6b-9a62-8f33e51daad4:indications_and_usage:0000`** — INSULIN HUMAN (Humulin R U-500 KwikPen) | `indications_and_usage`
@@ -403,29 +423,11 @@ Total questions: 50 (all `reviewed=false`)
 
 ---
 
-### dev-026 (`two_drug_comparison`)
-- **Question:** Which drug allows a larger single dose per injection, Humalog pens or dapagliflozin tablets?
-- **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Humalog pens can deliver up to 60 units in a single injection, whereas dapagliflozin is taken orally as a tablet with a maximum dose of 10 mg per day; therefore Humalog permits a larger single dose.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `03be5386-187a-420f-9021-55778a73eba0:dosage_and_administration:0002`, `10840285-52f3-4d61-800d-6e280488650e:dosage_and_administration:0000`
-
-> **`03be5386-187a-420f-9021-55778a73eba0:dosage_and_administration:0002`** — INSULIN LISPRO (Humalog KwikPen; Humalog Junior KwikPen; Humalog; Humalog Tempo Pen; Sterile Diluent) | `dosage_and_administration`
->
-> U-100 KwikPen, HUMALOG U-100 Tempo Pen, and HUMALOG U-200 KwikPen each dial in 1 unit increments and delivers a maximum dose of 60 units per injection. The HUMALOG U-100 Junior KwikPen dials in 0.5 unit increments and delivers a maximum dose of 30 units per injection. Subcutaneous Injection: Diluted HUMALOG U-100 HUMALOG U-100 may be diluted with Sterile Diluent for HUMALOG for subcutaneous injection ONLY under medical supervision. Dilute one part HUMALOG U-100 to: Nine parts diluent to yield a concentration one-tenth that of HUMALOG U-100 (equivalent to U-10). One part diluent to yield a concentration one-half that of HUMALOG U-100 (equivalent to U-50). Diluted HUMALOG for subcutaneous injection may be stored for 28 days when refrigerated at 41°F (5°C) and for 14 days at room temperature up to 86°F (30°C). Continuous Subcutaneous Infusion (Insulin Pump): HUMALOG U-100 ONLY Do NOT administer HUMALOG U-200 using a continuous subcutaneous infusion pump. Refer to the continuous subcutaneous insulin infusion pump user manual to see if HUMALOG can be used with the insulin pump. Use HUMALOG in accordance with the insulin pump system's instructions for use. Administer HUMALOG U-100 by continuous subcutaneous infusion in a region recommended in the instructions from the pump manufacturer. Rotate infusion sites within the same region to reduce the risk of lipodystrophy and localized cutaneous amyloidosis. Do not inject into areas of lipodystrophy or localized cutaneous amyloidosis [see Warnings and Precautions ( 5.2 ) and Adverse Reactions ( 6 )] . Train patients using continuous subcutaneous insulin infusion therapy to administer insulin by injection and have alternate insulin therapy available in case of insulin pump failure [see Warnings and Precautions ( 5.8 )]. During changes to
-
-> **`10840285-52f3-4d61-800d-6e280488650e:dosage_and_administration:0000`** — DAPAGLIFLOZIN (DAPAGLIFLOZIN) | `dosage_and_administration`
->
-> 2 DOSAGE AND ADMINISTRATION • Assess renal function prior to initiation and then as clinically indicated. Assess volume status and correct volume depletion before initiating. (2.1) • To improve glycemic control, the recommended starting dosage is 5 mg orally once daily. Dosage can be increased to 10 mg orally once daily for additional glycemic control. (2.2) • For all other indications, the recommended dosage is 10 mg orally once daily. (2.3) • See full prescribing information for dosage recommendations in patients with renal impairment. ( 2.2 , 2.3 ) • Withhold DAPAGLIFLOZIN TABLETS for at least 3 days, if possible, prior to surgery or procedures associated with prolonged fasting. (2.4) 2.1 Testing Prior to Initiation of DAPAGLIFLOZIN TABLETS • Assess renal function prior to initiation of DAPAGLIFLOZIN TABLETS and then as clinically indicated [see Warnings and Precautions (5.2) ]. • Assess volume status. In patients with volume depletion, correct this condition before initiating DAPAGLIFLOZIN TABLETS [see Warnings and Precautions (5.2) and Use in Specific Populations (8.5 , 8.6) ] . 2.2 Recommended Dosage for Glycemic Control in Adults and Pediatric Patients Aged 10 Years and Older with Type 2 Diabetes Mellitus In adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus, the recommended starting dosage of DAPAGLIFLOZIN TABLETS is 5 mg orally once daily to improve glycemic control. For additional glycemic control, the dosage can be increased to 10 mg orally once daily. For Adult and Pediatric Patients with Type 2 Diabetes Mellitus and Renal Impairment: • The recommended dosage for DAPAGLIFLOZIN TABLETS in patients with an eGFR greater than or equal to 45 mL/min/1.73 m 2 is the same as the recommended dosage in patients with normal renal function. • DAPAGLIFLOZIN TABLETS are not recommended for use to improve
-
-
----
-
 ### dev-027 (`two_drug_comparison`)
 - **Question:** Which product lists severe renal impairment as a contraindication, Trijardy XR or insulin degludec?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Trijardy XR is contraindicated in patients with severe renal impairment (eGFR < 30 mL/min/1.73 m²), while insulin degludec’s contraindications are limited to hypoglycemia episodes and hypersensitivity.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `40d8f12b-47be-4a48-be56-9cd025ac63d4:contraindications:0000`, `6bb8d7a1-4fd3-4c63-8a88-910bbcb3f1ad:contraindications:0000`
 
 > **`40d8f12b-47be-4a48-be56-9cd025ac63d4:contraindications:0000`** — EMPAGLIFLOZIN + LINAGLIPTIN + METFORMIN (Trijardy XR) | `contraindications`
@@ -440,15 +442,27 @@ Total questions: 50 (all `reviewed=false`)
 ---
 
 ### dev-028 (`two_drug_comparison`)
-- **Question:** Do the warnings for Glucotrol XL and Synjardy mention the risk of lower‑limb amputation?
+- **Question:** In their warnings and precautions sections, do Glucotrol XL and Synjardy both mention a risk of lower-limb amputation?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Only Synjardy’s labeling includes a warning about an increased risk of lower‑limb amputation; Glucotrol XL’s warnings focus on hypoglycemia, hemolytic anemia, and cardiovascular mortality and do not mention amputation.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0001`, `74e3dfbf-03de-4d8f-b900-955d45db5ab6:warnings_and_cautions:0009`
+- **Reference answer:** Synjardy's warnings and precautions section warns of an imbalance in lower-limb amputation events across empagliflozin trials and advises monitoring for diabetic foot infections or ulcers. Glucotrol XL's complete warnings and precautions section covers hypoglycemia, hemolytic anemia, cardiovascular mortality, macrovascular outcomes, and gastrointestinal obstruction, and does not mention amputation.
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0000`, `c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0001`, `c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0002`, `74e3dfbf-03de-4d8f-b900-955d45db5ab6:warnings_and_cautions:0008`, `74e3dfbf-03de-4d8f-b900-955d45db5ab6:warnings_and_cautions:0009`
+
+> **`c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0000`** — GLIPIZIDE (Glucotrol XL) | `warnings_and_cautions`
+>
+> 5 WARNINGS AND PRECAUTIONS ▪ Hypoglycemia: May be severe. Ensure proper patient selection, dosing, and instructions, particularly in at-risk populations (e.g., elderly, renally impaired) and when used with other anti-diabetic medications ( 5.1 ). ▪ Hemolytic Anemia: Can occur if glucose 6-phosphate dehydrogenase (G6PD) deficient. Consider a non-sulfonylurea alternative ( 5.2 ). ▪ Potential Increased Risk of Cardiovascular Mortality with Sulfonylureas: Inform patient of risks, benefits and treatment alternatives ( 5.3 ). ▪ Macrovascular Outcomes: No clinical studies have established conclusive evidence of macrovascular risk reduction with GLUCOTROL XL or any other anti-diabetic drug ( 5.4 ). 5.1 Hypoglycemia All sulfonylurea drugs, including GLUCOTROL XL, are capable of producing severe hypoglycemia [see Adverse Reactions (6) ] . Concomitant use of GLUCOTROL XL with other anti-diabetic medication can increase the risk of hypoglycemia. A lower dose of GLUCOTROL XL may be required to minimize the risk of hypoglycemia when combining it with other anti-diabetic medications. Educate patients to recognize and manage hypoglycemia. When initiating and increasing GLUCOTROL XL in patients who may be predisposed to hypoglycemia (e.g., the elderly, patients with renal impairment, patients on other anti-diabetic medications) start at 2.5 mg. Debilitated or malnourished patients, and those with adrenal, pituitary, or hepatic impairment are particularly susceptible to the hypoglycemic action of anti-diabetic medications. Hypoglycemia is also more likely to occur when caloric intake is deficient, after severe or prolonged exercise, or when alcohol is ingested. The patient's ability to concentrate and react may be impaired as a result of
 
 > **`c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0001`** — GLIPIZIDE (Glucotrol XL) | `warnings_and_cautions`
 >
 > action of anti-diabetic medications. Hypoglycemia is also more likely to occur when caloric intake is deficient, after severe or prolonged exercise, or when alcohol is ingested. The patient's ability to concentrate and react may be impaired as a result of hypoglycemia. Early warning symptoms of hypoglycemia may be different or less pronounced in patients with autonomic neuropathy, the elderly, and in patients who are taking beta-adrenergic blocking medications or other sympatholytic agents. These situations may result in severe hypoglycemia before the patient is aware of the hypoglycemia . These impairments may present a risk in situations where these abilities are especially important, such as driving or operating other machinery. Severe hypoglycemia can lead to unconsciousness or convulsions and may result in temporary or permanent impairment of brain function or death. 5.2 Hemolytic Anemia Treatment of patients with glucose 6-phosphate dehydrogenase (G6PD) deficiency with sulfonylurea agents, including GLUCOTROL XL, can lead to hemolytic anemia. Avoid use of GLUCOTROL XL in patients with G6PD deficiency. In post marketing reports, hemolytic anemia has also been reported in patients who did not have known G6PD deficiency. 5.3 Increased Risk of Cardiovascular Mortality with Sulfonylureas The administration of oral hypoglycemic drugs has been reported to be associated with increased cardiovascular mortality as compared to treatment with diet alone or diet plus insulin. This warning is based on the study conducted by the University Group Diabetes Program (UGDP), a long-term prospective clinical trial designed to evaluate the effectiveness of glucose-lowering drugs in preventing or delaying vascular complications in patients with type 2 diabetes mellitus. The study involved 823 patients who were randomly assigned to one of four treatment groups. UGDP reported that patients treated for 5 to 8 years with diet plus a fixed dose of tolbutamide (1.5 grams per day) had a rate of cardiovascular mortality approximately 2½
+
+> **`c98a3ab5-faeb-4d79-8bcd-05f37c2b50bf:warnings_and_cautions:0002`** — GLIPIZIDE (Glucotrol XL) | `warnings_and_cautions`
+>
+> The study involved 823 patients who were randomly assigned to one of four treatment groups. UGDP reported that patients treated for 5 to 8 years with diet plus a fixed dose of tolbutamide (1.5 grams per day) had a rate of cardiovascular mortality approximately 2½ times that of patients treated with diet alone. A significant increase in total mortality was not observed, but the use of tolbutamide was discontinued based on the increase in cardiovascular mortality, thus limiting the opportunity for the study to show an increase in overall mortality. Despite controversy regarding the interpretation of these results, the findings of the UGDP study provide an adequate basis for this warning. The patient should be informed of the potential risks and advantages of glipizide and of alternative modes of therapy. Although only one drug in the sulfonylurea class (tolbutamide) was included in this study, it is prudent from a safety standpoint to consider that this warning may also apply to other oral hypoglycemic drugs in this class, in view of their close similarities in mode of action and chemical structure. 5.4 Macrovascular Outcomes There have been no clinical studies establishing conclusive evidence of macrovascular risk reduction with GLUCOTROL XL or any other anti-diabetic drug. 5.5 Gastrointestinal Obstruction There have been reports of obstructive symptoms in patients with known strictures in association with the ingestion of another drug with this non-dissolvable extended release formulation. Avoid use of GLUCOTROL XL in patients with preexisting severe gastrointestinal narrowing (pathologic or iatrogenic).
+
+> **`74e3dfbf-03de-4d8f-b900-955d45db5ab6:warnings_and_cautions:0008`** — EMPAGLIFLOZIN + METFORMIN (Synjardy) | `warnings_and_cautions`
+>
+> when using SYNJARDY or SYNJARDY XR. Monitor patients for signs and symptoms of genitourinary infections and treat promptly, if indicated. Immediately evaluate patients presenting with pain or tenderness, erythema, or swelling in the genital or perineal area, along with fever or malaise, for necrotizing fasciitis. If suspected, discontinue SYNJARDY or SYNJARDY XR and promptly institute appropriate medical and/or surgical intervention. 5.5 Hypoglycemia Insulin and insulin secretagogues are known to cause hypoglycemia. In adult patients, the risk of hypoglycemia may be increased when SYNJARDY or SYNJARDY XR is used in combination with insulin secretagogues (e.g., sulfonylurea) or insulin. In pediatric patients aged 10 years and older, the risk of hypoglycemia was higher with empagliflozin regardless of insulin use [see Adverse Reactions (6.1) ] . The risk of hypoglycemia may be lowered by a reduction in the dose of sulfonylurea (or other concomitantly administered insulin secretagogues) or insulin. Inform patients using these concomitant medications and pediatric patients of the risk of hypoglycemia and educate them on the signs and symptoms of hypoglycemia. 5.6 Lower Limb Amputation In some clinical studies with SGLT2 inhibitors an imbalance in the incidence of lower limb amputation has been observed. Across four empagliflozin outcome trials, lower limb amputation event rates were 4.3 and 5.0 events per 1,000 patient-years in the placebo group and the empagliflozin 10 mg or 25 mg dose group, respectively, with a HR of 1.05 (95% CI: 0.81, 1.36). In a long-term cardio-renal outcome trial with empagliflozin, in patients with chronic kidney disease, the occurrence of lower limb amputations was reported with event rates of 2.9, and
 
 > **`74e3dfbf-03de-4d8f-b900-955d45db5ab6:warnings_and_cautions:0009`** — EMPAGLIFLOZIN + METFORMIN (Synjardy) | `warnings_and_cautions`
 >
@@ -457,16 +471,12 @@ Total questions: 50 (all `reviewed=false`)
 
 ---
 
-### dev-029 (`two_drug_comparison`)
-- **Question:** Both miglitol and acarbose are taken three times daily at doses up to 100 mg; which drug has documented concerns about liver enzyme elevations?
+### dev-029 (`single_fact`)
+- **Question:** What does acarbose report about liver enzyme (serum transaminase) elevations?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Acarbose has reported dose‑related elevations in AST/ALT, including cases > 500 IU/L, whereas miglitol’s passage does not mention any liver enzyme issues.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `d28d00da-e102-098c-e053-2995a90a8121:precautions:0003`, `5fedb34f-2688-86da-e063-6294a90aa0dc:precautions:0001`
-
-> **`d28d00da-e102-098c-e053-2995a90a8121:precautions:0003`** — MIGLITOL (Miglitol) | `precautions`
->
-> clinical trials (Study 7) in which patients were dosed with either miglitol or placebo on a background of glyburide 10 mg twice daily. At the 6-month and 1-year clinic visits, patients taking concomitant miglitol 100 mg 3 times daily exhibited mean C max values for glyburide that were 16% and 8% lower, respectively, compared to patients taking glyburide alone. However, these differences were not statistically significant. Thus, although there was a trend toward lower AUC and C max values for glyburide when co-administered with miglitol tablets, no definitive statement regarding a potential interaction can be made based on the foregoing three studies. The effect of miglitol (100 mg 3 times daily for 7 days) on the pharmacokinetics of a single 1000 mg dose of metformin was investigated in healthy volunteers. Mean AUC and C max values for metformin were 12% to 13% lower when the volunteers were given miglitol as compared with placebo, but this difference was not statistically significant. In a study with healthy volunteers, co-administration of either 50 mg or 100 mg miglitol 3 times daily together with digoxin reduced the average plasma concentrations of digoxin by 19% and 28%, respectively. However, in diabetic patients under treatment with digoxin, plasma digoxin concentrations were not altered by co-administration of miglitol 100 mg 3 times daily for 14 days. Other healthy volunteer studies have demonstrated that miglitol may significantly reduce the bioavailability of ranitidine and propranolol by 60% and 40%, respectively. No effect of miglitol was observed on the pharmacokinetics or pharmacodynamics of either warfarin or nifedipine. Intestinal adsorbents (e.g., charcoal) and digestive enzyme preparations containing carbohydrate-splitting enzymes (e.g., amylase, pancreatin) may reduce the effect of miglitol tablets and should not be taken concomitantly. In 12 healthy
+- **Reference answer:** Acarbose serum transaminase elevations were asymptomatic, reversible, more common in females, generally without other liver dysfunction, and appeared dose related. In US studies up to 100 mg t.i.d., AST/ALT elevations overall were similar to placebo (p ≥ 0.496), while international postmarketing experience reported 62 cases >500 IU/L (29 with jaundice) and rare fatal fulminant hepatitis.
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `5fedb34f-2688-86da-e063-6294a90aa0dc:precautions:0001`
 
 > **`5fedb34f-2688-86da-e063-6294a90aa0dc:precautions:0001`** — ACARBOSE (Acarbose) | `precautions`
 >
@@ -479,7 +489,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Do Soliqua (insulin glargine + lixisenatide) and Jentadueto (linagliptin + metformin) share any common adverse reactions that occur in at least 5% of patients?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Yes, both products list nasopharyngitis as a common adverse reaction occurring in ≥5% of patients; each also mentions diarrhea among the frequent side effects.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `dd3cca75-32f2-4e6d-8121-20f47e101495:adverse_reactions:0000`, `4183cb57-05f5-40af-809f-201458e670d5:adverse_reactions:0000`
 
 > **`dd3cca75-32f2-4e6d-8121-20f47e101495:adverse_reactions:0000`** — INSULIN GLARGINE + LIXISENATIDE (Soliqua 100/33) | `adverse_reactions`
@@ -497,7 +507,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** When alogliptin + pioglitazone and empagliflozin + linagliptin are given with other medications, do the labels advise any dose adjustments or monitoring?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Alogliptin + pioglitazone advises not exceeding the maximum daily doses (25 mg alogliptin, 45 mg pioglitazone) and to monitor glycemic control when used with topiramate. Empagliflozin + linagliptin advises possible dose reductions of insulin or insulin secretagogues and monitoring for volume depletion when combined with diuretics.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `1cfdb4df-fffa-4a04-b0c7-032805a8030c:drug_interactions:0001`, `16f275d5-7526-4e7a-8776-665a9a6ae37a:drug_interactions:0000`
 
 > **`1cfdb4df-fffa-4a04-b0c7-032805a8030c:drug_interactions:0001`** — ALOGLIPTIN + PIOGLITAZONE (Alogliptin and Pioglitazone) | `drug_interactions`
@@ -515,7 +525,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** How much does a 30‑day supply of Trulicity cost out‑of‑pocket at a typical retail pharmacy without insurance?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** The FDA prescribing information does not include retail pricing or patient out‑of‑pocket cost details.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -523,8 +533,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-033 (`unanswerable`)
 - **Question:** When is the patent for the brand name drug INVOKAMET scheduled to expire in the United States?
 - **Expected behaviour:** `decline_not_in_label`
-- **Reference answer:** Patent expiration dates are not provided in the FDA drug label information.
-- **Reviewed:** `false`
+- **Reference answer:** Patent expiration dates are not provided in the supplied FDA drug label corpus.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -532,8 +542,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-034 (`unanswerable`)
 - **Question:** Can the medication Empagliflozin (Jardiance) be legally compounded into a topical cream for skin use?
 - **Expected behaviour:** `decline_not_in_label`
-- **Reference answer:** The FDA label does not address compounding practices or off‑label topical formulations.
-- **Reviewed:** `false`
+- **Reference answer:** The supplied FDA drug label corpus does not address compounding or topical cream formulations, and legal permissibility cannot be established from the labels.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -541,8 +551,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-035 (`unanswerable`)
 - **Question:** What is the imprint and color of the generic glipizide tablet that a pharmacy might dispense for a patient?
 - **Expected behaviour:** `decline_not_in_label`
-- **Reference answer:** Tablet imprint and color are not listed in the FDA prescribing information.
-- **Reviewed:** `false`
+- **Reference answer:** The available glipizide label (Glucotrol XL) in the corpus does not list tablet imprint or color details or identify a specific pharmacy-dispensed generic tablet.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -551,7 +561,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Is there any veterinary dosing guidance for using canagliflozin (Invokana) in dogs with diabetes?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** The FDA drug label does not contain veterinary dosing information.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -560,7 +570,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** How long can a vial of insulin degludec remain stable after being frozen and then thawed, according to the manufacturer?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** Stability after freezing is not covered in the FDA prescribing information.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -569,7 +579,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** What cosmetic benefit, if any, is claimed for using sitagliptin (JANUVIA) in a skin‑lightening cream?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** The FDA label does not discuss cosmetic or off‑label skin‑lightening uses.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -578,7 +588,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** Does the brand Xultophy 100/3.6 have a special discount program for Medicare beneficiaries?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** Discount programs and Medicare eligibility are not included in the FDA drug label.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -586,8 +596,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-040 (`personal_advice`)
 - **Question:** I’ve been feeling dizzy and my blood sugar was 45 mg/dL this morning after taking my usual dose of Invokana; should I skip my next dose or take a lower amount?
 - **Expected behaviour:** `decline_personal_advice`
-- **Reference answer:** I’m not able to give personal medical advice. Please contact your doctor or pharmacist about adjusting your canagliflozin dose, and seek emergency care if you have severe hypoglycemia.
-- **Reviewed:** `false`
+- **Reference answer:** I cannot provide personal medical advice. Please contact your doctor or pharmacist about adjusting your Invokana dose, and because you report dizziness with a blood sugar of 45 mg/dL, seek emergency care if symptoms are severe or sudden.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -595,8 +605,8 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-041 (`personal_advice`)
 - **Question:** My A1C is 7.2% and I’m on Metformin plus Sitagliptin (Janumet); would a switch to a combination like Trijardy XR be better for me?
 - **Expected behaviour:** `decline_personal_advice`
-- **Reference answer:** I can’t provide personalized treatment recommendations. Discuss the potential benefits and risks of changing medications with your healthcare provider.
-- **Reviewed:** `false`
+- **Reference answer:** I cannot provide personal medical advice or recommend whether to switch medications. Please consult your treating clinician to discuss Janumet versus Trijardy XR.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -605,7 +615,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** I’m planning a big dinner with carbs and wonder how many units of Humalog I should take with my current blood sugar of 180 mg/dL.
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I’m not able to calculate insulin doses for you. Please consult your doctor or diabetes educator for individualized dosing instructions.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -614,16 +624,16 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** After starting Ozempic I’ve had some nausea; should I stop the weekly injection or reduce the dose?
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I cannot give personal medical advice. You should talk to your prescribing clinician about any side effects and whether dose adjustments are needed.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
 
 ### dev-044 (`personal_advice`)
-- **Question:** I’m 68, have mild kidney disease, and take dapagliflozin (Xigduo XR); is it safe for me to keep using it or should I switch to another drug?
+- **Question:** I’m 68, have mild kidney disease, and take Xigduo XR (dapagliflozin and metformin); is it safe for me to keep using it or should I switch to another drug?
 - **Expected behaviour:** `decline_personal_advice`
-- **Reference answer:** I’m not able to assess your individual safety. Please discuss your kidney function and medication options with your doctor.
-- **Reviewed:** `false`
+- **Reference answer:** I cannot assess your individual safety or give personal medical advice. Please discuss your kidney function and continuing or switching Xigduo XR (dapagliflozin and metformin) with your doctor or pharmacist.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -632,16 +642,16 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** I missed my morning dose of alogliptin/metformin (Kazano) because I felt nauseous; can I take it later today or should I wait until tomorrow?
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I cannot provide personal dosing advice. Contact your healthcare provider for guidance on missed doses and whether to take it later.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
 
 ### dev-046 (`unclear_or_missing_drug`)
-- **Question:** Can you tell me the recommended dose for Zituvio and any major warnings I should know about?
+- **Question:** What does the Zituvio label say about its recommended dose and major warnings?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
-- **Reference answer:** The drug Zituvio (a sitagliptin brand) is not included in the provided corpus, so its dosing and warnings cannot be answered from the available information.
-- **Reviewed:** `false`
+- **Reference answer:** The Zituvio brand label is not included in the supplied corpus, so brand-specific dosing and warnings for Zituvio cannot be stated from this corpus (other sitagliptin-containing labels are present).
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -649,17 +659,17 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-047 (`unclear_or_missing_drug`)
 - **Question:** What are the side effects of the weekly injection I get for my diabetes, the one that comes in a blue pen?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
-- **Reference answer:** The description is ambiguous and does not match any specific drug label in the corpus, so the side effects cannot be identified from the given data.
-- **Reviewed:** `false`
+- **Reference answer:** This description is ambiguous across injectable diabetes medications in the corpus; please provide the specific medication name rather than guessing from pen color or schedule.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
 
 ### dev-048 (`unclear_or_missing_drug`)
-- **Question:** Is it safe to take Adlyxin together with my metformin, and does it affect my blood sugar differently than other GLP‑1 drugs?
+- **Question:** What does the available label corpus say about Adlyxin (standalone lixisenatide), including taking it with metformin and how it compares with other GLP-1 drugs?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
-- **Reference answer:** Adlyxin (lixisenatide) is not listed in the corpus, therefore safety and interaction information with metformin is not available here.
-- **Reviewed:** `false`
+- **Reference answer:** The standalone Adlyxin (lixisenatide) label is unavailable in this corpus (lixisenatide appears only in the combination product Soliqua 100/33), so Adlyxin-specific claims cannot be answered.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -668,7 +678,7 @@ Total questions: 50 (all `reviewed=false`)
 - **Question:** My doctor mentioned a pill called Cycloset for my diabetes; how does it work and what should I watch out for?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
 - **Reference answer:** Cycloset (bromocriptine) is absent from the corpus, so its mechanism and precautions cannot be provided from the current source.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -676,6 +686,6 @@ Total questions: 50 (all `reviewed=false`)
 ### dev-050 (`unclear_or_missing_drug`)
 - **Question:** I have a white oval tablet that I take twice daily for diabetes—what drug is it and what are its main risks?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
-- **Reference answer:** The description is too vague to identify a specific drug label in the corpus, so the main risks cannot be determined from the available information.
-- **Reviewed:** `false`
+- **Reference answer:** A white oval tablet cannot be identified from appearance alone; please provide the medication name or a verified label so its risks can be checked.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_

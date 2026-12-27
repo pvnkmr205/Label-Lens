@@ -6,6 +6,7 @@ from labellens.eval.draft_dev import (
     load_dev_questions_config,
     save_dev_questions,
     validate_dev_questions,
+    validate_reviewed_dev_questions,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "load_dev_questions_config",
     "save_dev_questions",
     "validate_dev_questions",
+    "validate_reviewed_dev_questions",
 ]

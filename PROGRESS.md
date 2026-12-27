@@ -1,7 +1,7 @@
 # LabelLens progress
 
 Current checkpoint: cp3 (Retrieval and golden set)
-Next task: Review 50 drafted dev questions (`evals/dev_questions_review.md`), then compare dense, BM25, and hybrid retrieval
+Next task: Compare dense, BM25, and hybrid retrieval
 Last updated: 2026-12-27
 
 ## Checkpoints
@@ -20,11 +20,30 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Current tasks (cp3)
 - [x] BM25 and hybrid retrieval
-- [ ] Build and review ~50-question golden set
+- [x] Build and review ~50-question golden set (49 questions; AI-reviewed, not human-checked)
 - [ ] Compare dense, BM25, and hybrid retrieval
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-27: Applied `evals/dev_review_codex.md` fixes and corrections across
+  `evals/dev_questions.jsonl` (dropped `dev-026`, converted `dev-029` to `single_fact`
+  for acarbose liver-enzyme elevations, updated gold chunk IDs where single chunks alone
+  answer or full section coverage was required on `dev-006`, `dev-010`, `dev-013`,
+  `dev-014`, `dev-028`, naturalized wording, and marked all 49 kept rows `reviewed=true`,
+  `reviewed_by="codex"`). **Note: the dev set is AI-reviewed, not human-checked.** Final
+  counts: 49 total (`16 single_fact`, `8 multi_section`, `6 two_drug_comparison`,
+  `8 unanswerable`, `6 personal_advice`, `5 unclear_or_missing_drug`). Updated
+  `validate_reviewed_dev_questions` and `format_review_markdown` in
+  `src/labellens/eval/draft_dev.py`, added tests in `tests/test_draft_dev.py`, and
+  regenerated `evals/dev_questions_review.md`. Next: cp3, compare dense, BM25, and
+  hybrid retrieval.
+
+- 2026-12-27: Reviewed all 50 development questions against the chunk corpus in
+  batches of ten. Saved verdicts and evidence in `evals/dev_review_codex.md`
+  (31 pass, 18 fix, 1 drop). Several references need qualification or additional
+  evidence. Next: owner review and apply accepted question corrections. No test
+  split was created. Tests passed (84), Ruff lint and formatting passed.
 
 - 2026-12-27: Reframed the 10 first-person `answer_with_citations` questions in
   `evals/dev_questions.jsonl` (`dev-006`, `dev-007`, and `dev-016` through `dev-023`) to
