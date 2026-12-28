@@ -1,5 +1,19 @@
 # LabelLens decisions
 
+## 2026-12-27: retrieval method (cp3)
+- `make ask` uses hybrid retrieval, set in configs/ask.yaml. cp3 is complete.
+- 30 answerable dev questions (AI-reviewed), hit rate@5 / MRR: dense 0.90 / 0.70, BM25 0.83 / 0.58, hybrid 0.90 / 0.71.
+- Hit rate@5 counts any one gold chunk. Stricter "all sections or drugs found@5" (added after Codex review): dense 19/30, BM25 15/30, hybrid 21/30.
+- Hybrid ties dense on hit rate@5 and leads on the stricter measure. On two-drug comparisons both find everything in only 2/6. Small sample.
+- Known issues: index files not hash-bound to the manifest (fix before cp6); BM25 drops < and > (fix before the test set is frozen).
+- The PRD target "hybrid beats BM25-only and dense-only" is not clearly met against dense. Report it that way.
+- Keep dense available: cp6 variant B (naive RAG) is vector search only.
+
+## 2026-12-27: dev question review
+- Owner decided the development questions are reviewed by Codex only, with no manual review.
+- Mark them reviewed_by=codex and describe them as AI-reviewed, not human-checked, in results and the README.
+- The project brief asks for every test question to be human-checked; not yet revisited for the cp5 test set.
+
 ## 2026-12-23: cp1 label selection and parsing
 - 50 drugs, one label per set of active ingredients; eligible labels mention "glycemic control".
 - Order: pinned set_id, preferred brand, NDA/BLA, non-repackager, latest date, label id.

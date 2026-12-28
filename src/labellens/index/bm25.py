@@ -111,7 +111,13 @@ class BM25Index:
         """Return indexed chunk IDs in corpus order."""
         return tuple(c.chunk_id for c in self._chunks)
 
-    def search(self, question: str, *, top_k: int | None = None) -> list[SearchResult]:
+    def search(
+        self,
+        question: str,
+        *,
+        top_k: int | None = None,
+        label_id: str | None = None,
+    ) -> list[SearchResult]:
         cleaned = question.strip()
         if not cleaned:
             raise ValueError("Question must not be empty")
@@ -128,7 +134,8 @@ class BM25Index:
         matching_indices = [
             idx
             for idx, doc_tokens in enumerate(self._doc_token_sets)
-            if query_set & doc_tokens
+            if (label_id is None or self._chunks[idx].label_id == label_id)
+            and (query_set & doc_tokens)
         ]
         if not matching_indices:
             return []

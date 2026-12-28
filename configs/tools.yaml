@@ -1,0 +1,9 @@
+tools:
+  index_config_path: "configs/index.yaml"
+  data_config_path: "configs/data.yaml"
+  corpus_path: "data/processed/corpus.jsonl"
+  chunks_path: "data/processed/chunks.jsonl"
+  search_top_k: 5
+  max_search_top_k: 20
+  max_section_chunks: 50
+  max_drugs: 100

@@ -407,28 +407,40 @@ class DenseIndex:
         """Return indexed chunk IDs in FAISS row order."""
         return tuple(c.chunk_id for c in self._chunks)
 
-    def search(self, question: str, *, top_k: int | None = None) -> list[SearchResult]:
+    def search(
+        self,
+        question: str,
+        *,
+        top_k: int | None = None,
+        label_id: str | None = None,
+    ) -> list[SearchResult]:
         cleaned = question.strip()
         if not cleaned:
             raise ValueError("Question must not be empty")
         k = top_k if top_k is not None else self._config.default_top_k
         if k < 1:
             raise ValueError("top_k must be >= 1")
-        k = min(k, len(self._chunks))
+        total_chunks = len(self._chunks)
+        if total_chunks == 0:
+            return []
 
         prefixed_query = f"{self._config.query_instruction}{cleaned}"
         query_vec = _l2_normalize(self._embedder.embed_query(prefixed_query))
-        scores, indices = self._index.search(query_vec, k)
+        search_k = total_chunks if label_id is not None else min(k, total_chunks)
+        scores, indices = self._index.search(query_vec, search_k)
 
         results: list[SearchResult] = []
-        for rank, (idx, score) in enumerate(
-            zip(indices[0].tolist(), scores[0].tolist(), strict=True), start=1
-        ):
-            if idx < 0 or idx >= len(self._chunks):
+        for idx, score in zip(indices[0].tolist(), scores[0].tolist(), strict=True):
+            if idx < 0 or idx >= total_chunks:
+                continue
+            chunk = self._chunks[idx]
+            if label_id is not None and chunk.label_id != label_id:
                 continue
             results.append(
-                SearchResult(rank=rank, score=float(score), chunk=self._chunks[idx])
+                SearchResult(rank=len(results) + 1, score=float(score), chunk=chunk)
             )
+            if len(results) >= k:
+                break
         return results
 
 

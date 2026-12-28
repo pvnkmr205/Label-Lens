@@ -149,7 +149,13 @@ class HybridIndex:
         """Return aligned chunk IDs shared by dense and BM25."""
         return self._bm25.chunk_ids
 
-    def search(self, question: str, *, top_k: int | None = None) -> list[SearchResult]:
+    def search(
+        self,
+        question: str,
+        *,
+        top_k: int | None = None,
+        label_id: str | None = None,
+    ) -> list[SearchResult]:
         cleaned = question.strip()
         if not cleaned:
             raise ValueError("Question must not be empty")
@@ -158,8 +164,14 @@ class HybridIndex:
             raise ValueError("top_k must be >= 1")
 
         fetch_k = max(k, self._hybrid_config.candidate_k)
-        dense_results = self._dense.search(cleaned, top_k=fetch_k)
-        bm25_results = self._bm25.search(cleaned, top_k=fetch_k)
+        if label_id is None:
+            dense_results = self._dense.search(cleaned, top_k=fetch_k)
+            bm25_results = self._bm25.search(cleaned, top_k=fetch_k)
+        else:
+            dense_results = self._dense.search(
+                cleaned, top_k=fetch_k, label_id=label_id
+            )
+            bm25_results = self._bm25.search(cleaned, top_k=fetch_k, label_id=label_id)
         return reciprocal_rank_fusion(
             dense_results,
             bm25_results,

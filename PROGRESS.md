@@ -1,8 +1,8 @@
 # LabelLens progress
 
-Current checkpoint: cp3 done (next is cp4 Agent, not started)
-Next task: Owner review of cp3 completion; cp4 not started
-Last updated: 2026-12-27
+Current checkpoint: cp4 (Agent)
+Next task: Remaining cp4 tools, budgets/traces, and agent loop (owner writes agent/)
+Last updated: 2026-12-28
 
 ## Checkpoints
 Tick a box only when everything under "done when" is true, then run:
@@ -18,13 +18,23 @@ Tick a box only when everything under "done when" is true, then run:
 - [ ] cp7 Product (due 2027-02-07): API, interface, Docker, CI, live link or recorded demo
 - [ ] cp8 Polish (due 2027-02-14): README, DECISIONS.md, diagram, write-up
 
-## Current tasks (cp3)
-- [x] BM25 and hybrid retrieval
-- [x] Build and review ~50-question golden set (49 questions; AI-reviewed, not human-checked)
-- [x] Compare dense, BM25, and hybrid retrieval
+## Current tasks (cp4)
+- [x] Three label tools in `src/labellens/tools/` (`list_drugs`, `search_labels`, `get_section`)
+- [ ] Remaining cp4 tools, agent loop/budgets/traces (owner writes `agent/`), and ~75 questions
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+
+- 2026-12-28: Started `cp4` with three plain typed tool functions in
+  `src/labellens/tools/labels.py` (exported in `src/labellens/tools/__init__.py`) and
+  limits in `configs/tools.yaml`: `list_drugs()`, `search_labels(query, drug=None)`,
+  and `get_section(drug, section)`. Added optional `label_id` filtering to
+  `DenseIndex.search`, `BM25Index.search`, and `HybridIndex.search` so single-drug
+  queries return up to `top_k` results for that exact generic/brand name without
+  combining products (e.g., `"metformin"` excludes Janumet) and unknown drugs (such as
+  `"Zituvio"`) or missing sections return empty results with a reason. Wrote offline
+  tests in `tests/test_tools.py` (no LLM calls, nothing added in `agent/`). Verified
+  live tool calls and `make test`. Next: remaining `cp4` tools/agent work.
 
 - 2026-12-27: Addressed `evals/cp3_review_codex.md` (without changing
   `src/labellens/eval/retrieval_metrics.py` logic): added `covers_all_groups` tests
