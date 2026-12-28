@@ -266,8 +266,13 @@ def is_exact_refusal(text: str, config: AskConfig) -> bool:
     return is_missing_info_refusal(text, config) or is_advice_refusal(text, config)
 
 
-def _split_line_sentences(line: str) -> list[str]:
-    """Split a single non-bulleted line into sentence units keeping trailing [n] attached."""
+def _split_line_sentences(
+    line: str,
+    *,
+    trailing_citation_re: re.Pattern[str] | None = None,
+) -> list[str]:
+    """Split a single non-bulleted line into sentence units keeping trailing citations attached."""
+    cite_re = trailing_citation_re or re.compile(r"[ \t]*\[\d+\]")
     segments: list[str] = []
     start = 0
     i = 0
@@ -297,7 +302,7 @@ def _split_line_sentences(line: str) -> list[str]:
                 j += 1
             # Keep trailing citations attached to the sentence before whitespace
             while True:
-                m = re.match(r"[ \t]*\[\d+\]", line[j:])
+                m = cite_re.match(line[j:])
                 if not m:
                     break
                 j += m.end()
@@ -318,9 +323,13 @@ def _split_line_sentences(line: str) -> list[str]:
     return segments
 
 
-def find_uncited_segments(text: str) -> list[str]:
-    """Return sentences or bullets that contain alphanumeric text without a citation."""
-    uncited: list[str] = []
+def split_answer_segments(
+    text: str,
+    *,
+    trailing_citation_re: re.Pattern[str] | None = None,
+) -> list[str]:
+    """Split answer lines/bullets into sentence segments containing alphanumeric text."""
+    segments: list[str] = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
         if not stripped or re.fullmatch(r"[-*_]{3,}", stripped):
@@ -328,12 +337,17 @@ def find_uncited_segments(text: str) -> list[str]:
         cleaned = _LIST_PREFIX_RE.sub("", stripped).strip()
         if not cleaned:
             continue
-        for seg in _split_line_sentences(cleaned):
-            if not re.search(r"[A-Za-z0-9]", seg):
-                continue
-            if not extract_citations(seg):
-                uncited.append(seg)
-    return uncited
+        for seg in _split_line_sentences(
+            cleaned, trailing_citation_re=trailing_citation_re
+        ):
+            if re.search(r"[A-Za-z0-9]", seg):
+                segments.append(seg)
+    return segments
+
+
+def find_uncited_segments(text: str) -> list[str]:
+    """Return sentences or bullets that contain alphanumeric text without a citation."""
+    return [seg for seg in split_answer_segments(text) if not extract_citations(seg)]
 
 
 def evaluate_answer(

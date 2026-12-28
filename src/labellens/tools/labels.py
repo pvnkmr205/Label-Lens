@@ -209,7 +209,12 @@ class LabelToolkit:
             for sec_chunks in sec_map.values():
                 sec_chunks.sort(key=lambda c: (c.chunk_index, c.chunk_id))
 
+        self._chunks_by_id: dict[str, ChunkRecord] = {c.chunk_id: c for c in chunks}
         self._hybrid = hybrid_index
+
+    def get_chunk(self, chunk_id: str) -> ChunkRecord | None:
+        """Return full ChunkRecord metadata by chunk_id, if present."""
+        return self._chunks_by_id.get(chunk_id)
 
     @classmethod
     def from_config(cls, config_path: Path = DEFAULT_TOOLS_CONFIG_PATH) -> LabelToolkit:

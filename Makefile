@@ -1,4 +1,4 @@
-.PHONY: test ingest parse validate chunk index search ask eval-retrieval
+.PHONY: test ingest parse validate chunk index search ask agent eval-retrieval
 
 ingest:
 	uv run python -m labellens.ingest --config configs/data.yaml
@@ -22,6 +22,9 @@ search:
 
 ask:
 	uv run python -m labellens.serve.ask --config configs/ask.yaml $(if $(PASSAGES),--show-passages,) --question "$(Q)"
+
+agent:
+	uv run python -m labellens.serve.agent --config configs/agent.yaml $(if $(PASSAGES),--show-passages,) --question "$(Q)"
 
 eval-retrieval:
 	uv run python -m labellens.eval.retrieval_eval --config configs/dev_questions.yaml

@@ -1,0 +1,473 @@
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from xml.sax.saxutils import escape, quoteattr
+
+import yaml
+
+from labellens.agent.loop import (
+    ActionChooser,
+    AgentLimits,
+    AgentResult,
+    AgentStep,
+    run_agent,
+)
+from labellens.llm import LLMClient, load_llm_config
+from labellens.serve.ask import ChatClientProtocol, split_answer_segments
+from labellens.tools.adapters import DEFAULT_AGENT_CONFIG_PATH, build_agent_tools
+from labellens.tools.labels import LabelToolkit
+
+_BRACKET_GROUP_RE = re.compile(r"[\[【]\s*([^\[\]【】\n]+?)\s*[\]】]")
+_BRACKET_TRAILING_CITE_RE = re.compile(r"[ \t]*[\[【][^\[\]【】\n]+[\]】]")
+_CITATION_LIKE_RE = re.compile(
+    r"^(?:\d+|[A-Za-z0-9]+[-_:][A-Za-z0-9:._-]+|[A-Za-z]{1,12}\d+|\d+[A-Za-z]+)$"
+)
+
+
+@dataclass(frozen=True)
+class AgentServeConfig:
+    limits: AgentLimits
+    llm_config_path: str
+    tools_config_path: str
+    max_output_tokens: int
+    temperature: float
+    reasoning_effort: str
+    response_format: dict[str, Any] | None
+    dailymed_url_template: str
+    disclaimer: str
+    system_prompt: str
+    user_prompt_template: str
+
+
+def _require_mapping(data: Any, context: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise TypeError(f"Expected mapping for {context}")
+    return data
+
+
+def _require_str(mapping: dict[str, Any], key: str, context: str) -> str:
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing or invalid string '{key}' in {context}")
+    return value.strip()
+
+
+def _require_positive_int(mapping: dict[str, Any], key: str, context: str) -> int:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"Expected integer >= 1 for '{key}' in {context}")
+    return value
+
+
+def _require_float(mapping: dict[str, Any], key: str, context: str) -> float:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"Missing or invalid number '{key}' in {context}")
+    return float(value)
+
+
+def load_agent_config(
+    path: Path = DEFAULT_AGENT_CONFIG_PATH,
+) -> AgentServeConfig:
+    """Load agent limits, LLM params, and prompts from configs/agent.yaml."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    root = _require_mapping(raw, str(path))
+    cfg = _require_mapping(root.get("agent"), "agent")
+
+    limits = AgentLimits(
+        max_lookups=_require_positive_int(cfg, "max_lookups", "agent"),
+        max_empty_searches=_require_positive_int(cfg, "max_empty_searches", "agent"),
+        max_tokens=_require_positive_int(cfg, "max_tokens", "agent"),
+    )
+    raw_response_format = cfg.get("response_format")
+    response_format = (
+        _require_mapping(raw_response_format, "agent.response_format")
+        if raw_response_format is not None
+        else None
+    )
+    return AgentServeConfig(
+        limits=limits,
+        llm_config_path=_require_str(cfg, "llm_config_path", "agent"),
+        tools_config_path=_require_str(cfg, "tools_config_path", "agent"),
+        max_output_tokens=_require_positive_int(cfg, "max_output_tokens", "agent"),
+        temperature=_require_float(cfg, "temperature", "agent"),
+        reasoning_effort=_require_str(cfg, "reasoning_effort", "agent"),
+        response_format=response_format,
+        dailymed_url_template=_require_str(cfg, "dailymed_url_template", "agent"),
+        disclaimer=_require_str(cfg, "disclaimer", "agent"),
+        system_prompt=_require_str(cfg, "system_prompt", "agent"),
+        user_prompt_template=_require_str(cfg, "user_prompt_template", "agent"),
+    )
+
+
+def _extract_segment_tokens(
+    segment: str, cited_set: set[str]
+) -> tuple[list[str], list[str]]:
+    """Return (valid_cited_ids, unlisted_citation_tokens) found in one segment."""
+    valid: list[str] = []
+    invalid: list[str] = []
+    for match in _BRACKET_GROUP_RE.finditer(segment):
+        parts = [part.strip() for part in match.group(1).split(",") if part.strip()]
+        if not parts:
+            continue
+        if any(" " in part or "\t" in part for part in parts):
+            # Support whitespace-delimited citation lists if all parts are valid IDs.
+            ws_tokens = match.group(1).split()
+            if all(tok in cited_set for tok in ws_tokens):
+                valid.extend(ws_tokens)
+            continue
+        for tok in parts:
+            if tok in cited_set:
+                valid.append(tok)
+            elif ":" in tok or _CITATION_LIKE_RE.fullmatch(tok):
+                invalid.append(tok)
+    return valid, invalid
+
+
+def check_answer(answer: str, cited_ids: list[str]) -> str | None:
+    """Validate that every sentence or bullet cites a chunk_id from cited_ids."""
+    cleaned = answer.strip()
+    if not cleaned:
+        return "answer text is empty"
+
+    cited_set = {
+        cid.strip() for cid in cited_ids if isinstance(cid, str) and cid.strip()
+    }
+    if not cited_set:
+        return "'cited_ids' must contain at least one chunk_id"
+
+    segments = split_answer_segments(
+        cleaned, trailing_citation_re=_BRACKET_TRAILING_CITE_RE
+    )
+    if not segments:
+        return "answer contains no claim sentences or bullets"
+
+    unlisted: list[str] = []
+    uncited: list[str] = []
+    for seg in segments:
+        valid, bad = _extract_segment_tokens(seg, cited_set)
+        unlisted.extend(bad)
+        if not valid:
+            uncited.append(seg)
+
+    if unlisted:
+        unique_bad = list(dict.fromkeys(unlisted))
+        return "answer cited chunk ID(s) not listed in cited_ids: " + ", ".join(
+            unique_bad[:5]
+        )
+    if uncited:
+        return (
+            f"{len(uncited)} sentence(s) or bullet(s) lack a chunk_id citation from cited_ids: "
+            + "; ".join(repr(seg[:80]) for seg in uncited[:3])
+        )
+    return None
+
+
+def _parse_json_action(raw_content: str) -> Any:
+    cleaned = raw_content.strip()
+    fence = re.match(r"^```(?:json)?\s*\n(.*?)\n```$", cleaned, flags=re.DOTALL)
+    if fence:
+        cleaned = fence.group(1).strip()
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        return raw_content
+
+
+def _format_step_xml(step: AgentStep) -> str:
+    payload = step.payload if isinstance(step.payload, dict) else {"raw": step.payload}
+    obs = step.observation if isinstance(step.observation, dict) else {}
+
+    attrs = [f"index={quoteattr(str(step.step))}", f"action={quoteattr(step.action)}"]
+    for key in ("query", "drug", "section"):
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            attrs.append(f"{key}={quoteattr(val.strip())}")
+
+    lines = [f"<step {' '.join(attrs)}>"]
+    if "error" in obs:
+        lines.append(f"  <error>{escape(str(obs['error']))}</error>")
+    elif "results" in obs:
+        reason = obs.get("reason")
+        is_empty = obs.get("is_empty")
+        res_attrs: list[str] = []
+        if reason is not None:
+            res_attrs.append(f"reason={quoteattr(str(reason))}")
+        if is_empty is not None:
+            res_attrs.append(f"is_empty={quoteattr(str(bool(is_empty)).lower())}")
+        attr_str = f" {' '.join(res_attrs)}" if res_attrs else ""
+        lines.append(f"  <results{attr_str}>")
+        for item in obs.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            chunk_id = item.get("chunk_id")
+            if chunk_id is None and "generic_name" in item:
+                lines.append(
+                    "    <drug "
+                    f"generic_name={quoteattr(str(item.get('generic_name', '')))} "
+                    f"brand_name={quoteattr(str(item.get('brand_name', '')))} "
+                    f"label_id={quoteattr(str(item.get('label_id', '')))} />"
+                )
+            else:
+                lines.append(
+                    "    <passage "
+                    f"chunk_id={quoteattr(str(chunk_id or ''))} "
+                    f"drug={quoteattr(str(item.get('drug', '')))} "
+                    f"brand={quoteattr(str(item.get('brand', '')))} "
+                    f"section={quoteattr(str(item.get('section', '')))}>"
+                )
+                lines.append(f"      {escape(str(item.get('text', '')))}")
+                lines.append("    </passage>")
+        lines.append("  </results>")
+    elif "status" in obs:
+        lines.append(f"  <status>{escape(str(obs['status']))}</status>")
+    lines.append("</step>")
+    return "\n".join(lines)
+
+
+def format_history_xml(steps: Sequence[AgentStep]) -> str:
+    """Serialize prior agent steps and retrieved passages as XML data tags."""
+    if not steps:
+        return "(none yet)"
+    return "\n".join(_format_step_xml(step) for step in steps)
+
+
+def build_agent_messages(
+    question: str,
+    steps: Sequence[AgentStep],
+    config: AgentServeConfig,
+) -> list[dict[str, str]]:
+    """Build system + user messages treating question and label data strictly as data."""
+    lookups_used = len(steps)
+    empty_searches = sum(
+        1 for step in steps if step.observation.get("is_empty") is True
+    )
+    tokens_used = sum(step.tokens_used for step in steps)
+    user_content = config.user_prompt_template.format(
+        lookups_used=lookups_used,
+        max_lookups=config.limits.max_lookups,
+        empty_searches=empty_searches,
+        max_empty_searches=config.limits.max_empty_searches,
+        tokens_used=tokens_used,
+        max_tokens=config.limits.max_tokens,
+        question=escape(question.strip()),
+        history=format_history_xml(steps),
+    )
+    return [
+        {"role": "system", "content": config.system_prompt},
+        {"role": "user", "content": user_content},
+    ]
+
+
+def choose_action(
+    question: str,
+    steps: Sequence[AgentStep],
+    *,
+    config: AgentServeConfig,
+    llm_client: ChatClientProtocol,
+) -> tuple[Any, int]:
+    """Request one JSON action from the LLM client and return (action, tokens_used)."""
+    messages = build_agent_messages(question, steps, config)
+    extra_params: dict[str, Any] = {}
+    if config.response_format is not None:
+        extra_params["response_format"] = config.response_format
+    response = llm_client.chat(
+        messages,
+        temperature=config.temperature,
+        max_tokens=config.max_output_tokens,
+        reasoning_effort=config.reasoning_effort,
+        **extra_params,
+    )
+    parsed = _parse_json_action(response.content)
+    return parsed, response.total_tokens
+
+
+def make_choose_action(
+    config: AgentServeConfig,
+    llm_client: ChatClientProtocol,
+) -> ActionChooser:
+    """Bind config and LLMClient into an ActionChooser callable for run_agent()."""
+
+    def _chooser(question: str, steps: Sequence[AgentStep]) -> tuple[Any, int]:
+        return choose_action(question, steps, config=config, llm_client=llm_client)
+
+    return _chooser
+
+
+def _collect_step_chunks(steps: Sequence[AgentStep]) -> dict[str, dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for step in steps:
+        results = step.observation.get("results")
+        if not isinstance(results, list):
+            continue
+        for item in results:
+            if isinstance(item, dict) and isinstance(item.get("chunk_id"), str):
+                by_id[item["chunk_id"]] = item
+    return by_id
+
+
+def _format_step_line(step: AgentStep) -> str:
+    payload = step.payload if isinstance(step.payload, dict) else {}
+    obs = step.observation if isinstance(step.observation, dict) else {}
+
+    args_parts: list[str] = []
+    for key in ("query", "drug", "section", "kind", "reason"):
+        val = payload.get(key)
+        if val is not None and str(val).strip():
+            args_parts.append(f"{key}={val!r}")
+    args_str = ", ".join(args_parts)
+
+    if "error" in obs:
+        obs_str = f"error={obs['error']}"
+    elif "results" in obs:
+        items = obs.get("results") or []
+        reason = obs.get("reason")
+        if step.action == "list_drugs":
+            obs_str = f"returned={len(items)} drug(s)"
+        else:
+            cids = [
+                str(it.get("chunk_id"))
+                for it in items
+                if isinstance(it, dict) and it.get("chunk_id")
+            ]
+            obs_str = f"returned={len(items)} chunk(s)"
+            if cids:
+                obs_str += f" [{', '.join(cids)}]"
+        if reason:
+            obs_str += f" reason={reason}"
+    elif "status" in obs:
+        obs_str = f"status={obs['status']}"
+    else:
+        obs_str = "done"
+
+    detail = f"({args_str}) " if args_str else ""
+    return (
+        f"  {step.step}. {step.action} {detail}-> {obs_str} [tokens={step.tokens_used}]"
+    )
+
+
+def format_agent_output(
+    question: str,
+    result: AgentResult,
+    *,
+    config: AgentServeConfig,
+    toolkit: LabelToolkit | None = None,
+    show_passages: bool = False,
+) -> str:
+    """Format the agent answer, cited sources, step trace, and totals."""
+    lines: list[str] = [f"Question: {question.strip()}", "", result.answer]
+
+    step_chunks = _collect_step_chunks(result.steps)
+    lines.extend(["", "Sources:"])
+    if result.cited_ids:
+        for cid in result.cited_ids:
+            chunk = toolkit.get_chunk(cid) if toolkit is not None else None
+            if chunk is not None:
+                source_url = (
+                    config.dailymed_url_template.format(set_id=chunk.set_id)
+                    if chunk.set_id
+                    else chunk.source_url
+                )
+                lines.append(
+                    f"[{cid}] drug={chunk.drug} | brand={chunk.brand} | "
+                    f"section={chunk.section} | effective_date={chunk.effective_time or ''} | "
+                    f"source_url={source_url}"
+                )
+                if show_passages and chunk.text:
+                    lines.append(f"    Passage: {chunk.text}")
+            else:
+                obs_item = step_chunks.get(cid, {})
+                lines.append(
+                    f"[{cid}] drug={obs_item.get('drug', '')} | "
+                    f"brand={obs_item.get('brand', '')} | "
+                    f"section={obs_item.get('section', '')}"
+                )
+                if show_passages and obs_item.get("text"):
+                    lines.append(f"    Passage: {obs_item['text']}")
+    else:
+        lines.append("  (none)")
+
+    lines.extend(["", "Steps:"])
+    if result.steps:
+        for step in result.steps:
+            lines.append(_format_step_line(step))
+    else:
+        lines.append("  (none)")
+
+    lines.extend(["", config.disclaimer])
+    lines.append(
+        f"[outcome={result.outcome} | stop_reason={result.stop_reason} | "
+        f"steps={len(result.steps)} | total_tokens={result.total_tokens}]"
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run the LabelLens tool-using agent on a question."
+    )
+    parser.add_argument(
+        "question_pos",
+        nargs="?",
+        default=None,
+        help="Question to answer.",
+    )
+    parser.add_argument(
+        "--question",
+        dest="question_flag",
+        default=None,
+        help="Question to answer (alternative to positional argument).",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_AGENT_CONFIG_PATH,
+        help="Path to agent YAML configuration file.",
+    )
+    parser.add_argument(
+        "--show-passages",
+        action="store_true",
+        help="Print retrieved passage text under Sources.",
+    )
+    args = parser.parse_args(argv)
+
+    question = (args.question_flag or args.question_pos or "").strip()
+    if not question:
+        print("Error: provide a question (positional or --question).", file=sys.stderr)
+        return 1
+
+    agent_cfg = load_agent_config(args.config)
+    llm_cfg = load_llm_config(Path(agent_cfg.llm_config_path))
+    llm_client = LLMClient(llm_cfg)
+    tools_cfg_path = Path(agent_cfg.tools_config_path)
+    toolkit = LabelToolkit.from_config(tools_cfg_path)
+    tools = build_agent_tools(config_path=tools_cfg_path, toolkit=toolkit)
+
+    result = run_agent(
+        question,
+        choose_action=make_choose_action(agent_cfg, llm_client),
+        tools=tools,
+        limits=agent_cfg.limits,
+        check_answer=check_answer,
+    )
+    print(
+        format_agent_output(
+            question,
+            result,
+            config=agent_cfg,
+            toolkit=toolkit,
+            show_passages=args.show_passages,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
