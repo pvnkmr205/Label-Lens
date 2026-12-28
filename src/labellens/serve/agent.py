@@ -6,7 +6,7 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +40,7 @@ class AgentServeConfig:
     llm_config_path: str
     tools_config_path: str
     traces_dir: str
+    trace_store_text: bool
     max_output_tokens: int
     temperature: float
     reasoning_effort: str
@@ -77,6 +78,13 @@ def _require_float(mapping: dict[str, Any], key: str, context: str) -> float:
     return float(value)
 
 
+def _require_bool(mapping: dict[str, Any], key: str, context: str) -> bool:
+    value = mapping.get(key)
+    if not isinstance(value, bool):
+        raise TypeError(f"Missing or invalid boolean '{key}' in {context}")
+    return value
+
+
 def load_agent_config(
     path: Path = DEFAULT_AGENT_CONFIG_PATH,
 ) -> AgentServeConfig:
@@ -101,6 +109,7 @@ def load_agent_config(
         llm_config_path=_require_str(cfg, "llm_config_path", "agent"),
         tools_config_path=_require_str(cfg, "tools_config_path", "agent"),
         traces_dir=_require_str(cfg, "traces_dir", "agent"),
+        trace_store_text=_require_bool(cfg, "trace_store_text", "agent"),
         max_output_tokens=_require_positive_int(cfg, "max_output_tokens", "agent"),
         temperature=_require_float(cfg, "temperature", "agent"),
         reasoning_effort=_require_str(cfg, "reasoning_effort", "agent"),
@@ -156,9 +165,11 @@ def check_answer(answer: str, cited_ids: list[str]) -> str | None:
 
     unlisted: list[str] = []
     uncited: list[str] = []
+    used_cids: set[str] = set()
     for seg in segments:
         valid, bad = _extract_segment_tokens(seg, cited_set)
         unlisted.extend(bad)
+        used_cids.update(valid)
         if not valid:
             uncited.append(seg)
 
@@ -171,6 +182,17 @@ def check_answer(answer: str, cited_ids: list[str]) -> str | None:
         return (
             f"{len(uncited)} sentence(s) or bullet(s) lack a chunk_id citation from cited_ids: "
             + "; ".join(repr(seg[:80]) for seg in uncited[:3])
+        )
+    ordered_cited = list(
+        dict.fromkeys(
+            cid.strip() for cid in cited_ids if isinstance(cid, str) and cid.strip()
+        )
+    )
+    unused = [cid for cid in ordered_cited if cid not in used_cids]
+    if unused:
+        return (
+            "'cited_ids' includes chunk ID(s) never cited in the answer: "
+            + ", ".join(unused[:5])
         )
     return None
 
@@ -414,22 +436,153 @@ def format_agent_output(
     return "\n".join(lines)
 
 
+_KNOWN_ACTIONS = frozenset(
+    {
+        "search_labels",
+        "get_section",
+        "list_drugs",
+        "ask_clarification",
+        "final_answer",
+        "invalid",
+        "model_error",
+    }
+)
+_KNOWN_KINDS = frozenset({"answer", "refuse"})
+_KNOWN_REFUSE_REASONS = frozenset({"medical_advice", "not_found"})
+
+
+def _redact_step(
+    step: AgentStep,
+    *,
+    drug_ok: Any,
+    section_ok: Any,
+    seen_chunk_ids: set[str],
+    toolkit: LabelToolkit | None,
+) -> dict[str, Any]:
+    """Serialize one AgentStep with zero free text."""
+    safe_action = step.action if step.action in _KNOWN_ACTIONS else "unknown"
+    raw_payload = step.payload if isinstance(step.payload, dict) else {}
+    safe_payload: dict[str, Any] = {}
+
+    drug = raw_payload.get("drug")
+    if isinstance(drug, str) and drug.strip() and drug_ok(drug):
+        safe_payload["drug"] = drug.strip()
+
+    section = raw_payload.get("section")
+    if isinstance(section, str) and section.strip() and section_ok(section):
+        safe_payload["section"] = section.strip()
+
+    kind = raw_payload.get("kind")
+    if isinstance(kind, str) and kind in _KNOWN_KINDS:
+        safe_payload["kind"] = kind
+
+    reason = raw_payload.get("reason")
+    if isinstance(reason, str) and reason in _KNOWN_REFUSE_REASONS:
+        safe_payload["reason"] = reason
+
+    raw_cited = raw_payload.get("cited_ids")
+    if isinstance(raw_cited, list):
+        safe_cited = [
+            cid
+            for cid in raw_cited
+            if isinstance(cid, str)
+            and (
+                (toolkit is not None and toolkit.get_chunk(cid) is not None)
+                or cid in seen_chunk_ids
+            )
+        ]
+        if safe_cited:
+            safe_payload["cited_ids"] = safe_cited
+
+    raw_obs = step.observation if isinstance(step.observation, dict) else {}
+    safe_obs: dict[str, Any] = {}
+    if raw_obs.get("status") == "terminal":
+        safe_obs["status"] = "terminal"
+    if "is_empty" in raw_obs:
+        safe_obs["is_empty"] = bool(raw_obs["is_empty"])
+    if isinstance(raw_obs.get("empty_search_count"), int):
+        safe_obs["empty_search_count"] = raw_obs["empty_search_count"]
+    if "error" in raw_obs:
+        safe_obs["had_error"] = True
+
+    results = raw_obs.get("results")
+    if isinstance(results, list):
+        chunk_ids: list[str] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("chunk_id")
+            if isinstance(cid, str) and (
+                toolkit is None or toolkit.get_chunk(cid) is not None
+            ):
+                chunk_ids.append(cid)
+                seen_chunk_ids.add(cid)
+        if chunk_ids:
+            safe_obs["chunk_ids"] = chunk_ids
+        safe_obs["result_count"] = len(results)
+
+    return {
+        "step": step.step,
+        "action": safe_action,
+        "payload": safe_payload,
+        "observation": safe_obs,
+        "tokens_used": step.tokens_used,
+    }
+
+
 def build_trace_record(
     question: str,
     result: AgentResult,
     *,
     model: str,
+    trace_store_text: bool = False,
+    toolkit: LabelToolkit | None = None,
+    known_drugs: Iterable[str] | None = None,
+    known_sections: Iterable[str] | None = None,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> dict[str, Any]:
-    """Build a JSON-serializable trace record, omitting question text on medical_advice refusals."""
+    """Build a JSON-serializable trace record respecting trace_store_text and medical_advice rules."""
     ts = timestamp or datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    stored_question: str | None = (
-        None if result.stop_reason == "medical_advice" else question.strip()
+    redact_free_text = (not trace_store_text) or (
+        result.stop_reason == "medical_advice"
     )
+
+    if redact_free_text:
+        if toolkit is not None:
+            drug_ok = toolkit.has_drug
+            section_ok = toolkit.has_section
+        else:
+            norm_drugs = {
+                " ".join(d.strip().split()).casefold() for d in (known_drugs or ())
+            }
+            norm_secs = {s.strip().lower() for s in (known_sections or ())}
+
+            def drug_ok(d: str) -> bool:
+                return " ".join(d.strip().split()).casefold() in norm_drugs
+
+            def section_ok(s: str) -> bool:
+                return s.strip().lower() in norm_secs
+
+        seen_chunk_ids: set[str] = set()
+        steps_out = [
+            _redact_step(
+                step,
+                drug_ok=drug_ok,
+                section_ok=section_ok,
+                seen_chunk_ids=seen_chunk_ids,
+                toolkit=toolkit,
+            )
+            for step in result.steps
+        ]
+        stored_question: str | None = None
+    else:
+        steps_out = [asdict(step) for step in result.steps]
+        stored_question = question.strip()
+
     payload: dict[str, Any] = {
         "question": stored_question,
-        "steps": [asdict(step) for step in result.steps],
+        "steps": steps_out,
         "outcome": result.outcome,
         "stop_reason": result.stop_reason,
         "cited_ids": list(result.cited_ids),
@@ -448,6 +601,10 @@ def save_agent_trace(
     *,
     traces_dir: Path,
     model: str,
+    trace_store_text: bool = False,
+    toolkit: LabelToolkit | None = None,
+    known_drugs: Iterable[str] | None = None,
+    known_sections: Iterable[str] | None = None,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> Path:
@@ -458,6 +615,10 @@ def save_agent_trace(
         question,
         result,
         model=model,
+        trace_store_text=trace_store_text,
+        toolkit=toolkit,
+        known_drugs=known_drugs,
+        known_sections=known_sections,
         timestamp=ts,
         duration_seconds=duration_seconds,
     )
@@ -526,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
         result,
         traces_dir=Path(agent_cfg.traces_dir),
         model=llm_cfg.model,
+        trace_store_text=agent_cfg.trace_store_text,
+        toolkit=toolkit,
         duration_seconds=elapsed,
     )
     print(

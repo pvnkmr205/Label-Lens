@@ -210,11 +210,22 @@ class LabelToolkit:
                 sec_chunks.sort(key=lambda c: (c.chunk_index, c.chunk_id))
 
         self._chunks_by_id: dict[str, ChunkRecord] = {c.chunk_id: c for c in chunks}
+        self._known_sections: frozenset[str] = frozenset(
+            c.section.lower() for c in chunks
+        )
         self._hybrid = hybrid_index
 
     def get_chunk(self, chunk_id: str) -> ChunkRecord | None:
         """Return full ChunkRecord metadata by chunk_id, if present."""
         return self._chunks_by_id.get(chunk_id)
+
+    def has_drug(self, drug: str) -> bool:
+        """Return True if drug matches an exact corpus drug or brand name."""
+        return _norm_name(drug) in self._exact_lookup
+
+    def has_section(self, section: str) -> bool:
+        """Return True if section matches a section present in corpus chunks."""
+        return section.strip().lower() in self._known_sections
 
     @classmethod
     def from_config(cls, config_path: Path = DEFAULT_TOOLS_CONFIG_PATH) -> LabelToolkit:

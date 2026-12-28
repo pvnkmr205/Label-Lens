@@ -1,5 +1,13 @@
 # LabelLens decisions
 
+## 2026-12-28: cp4 agent
+- Hand-written loop; the model replies with one JSON action per turn. Limits: 6 lookups, 2 empty searches, 16,000 tokens per question. An empty search means no chunk not already seen.
+- Agent reasoning_effort is "low", the same as `make ask`.
+- Traces are saved in git-ignored traces/; personal-advice question text is not stored.
+- Dev set is 75 questions, all AI-reviewed (Codex). 48 are answerable.
+- Retrieval on the 48, "all sections or drugs found@5": dense 29, BM25 23, hybrid 32. Hit rate@5: 43, 41, 43.
+- Not yet measured: agent against one-search RAG on the dev set.
+
 ## 2026-12-27: retrieval method (cp3)
 - `make ask` uses hybrid retrieval, set in configs/ask.yaml. cp3 is complete.
 - 30 answerable dev questions (AI-reviewed), hit rate@5 / MRR: dense 0.90 / 0.70, BM25 0.83 / 0.58, hybrid 0.90 / 0.71.

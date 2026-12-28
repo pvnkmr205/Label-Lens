@@ -5,6 +5,7 @@ agent:
   llm_config_path: "configs/llm.yaml"
   tools_config_path: "configs/tools.yaml"
   traces_dir: "traces"
+  trace_store_text: false
   max_output_tokens: 2400
   temperature: 0.0
   reasoning_effort: "low"

@@ -1,5 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal
 
 Outcome = Literal["answer", "refuse", "clarification"]
@@ -9,6 +10,7 @@ ADVICE_REFUSAL = (
     "I cannot provide medical advice. Please consult a doctor or pharmacist. "
     "If symptoms are severe or sudden, seek emergency care now."
 )
+ERROR = "Something went wrong while answering. Please try again."
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,19 @@ def run_agent(
         if total_tokens >= cfg.max_tokens:
             return finish("refuse", REFUSAL, "token_budget")
 
-        turn_output = choose_action(question, steps)
+        try:
+            turn_output = choose_action(question, steps)
+        except Exception as exc:  # noqa: BLE001
+            steps.append(
+                AgentStep(
+                    step=len(steps) + 1,
+                    action="model_error",
+                    payload={},
+                    observation={"error": type(exc).__name__},
+                )
+            )
+            return finish("refuse", ERROR, "model_error")
+
         action, tokens, error = _unpack_turn(turn_output)
         total_tokens += tokens
 
@@ -165,24 +179,36 @@ def run_agent(
                 return finish("refuse", REFUSAL, "lookup_limit")
             lookup_count += 1
 
-            if name == "list_drugs":
-                result = tools.list_drugs()
-                record({"results": list(result.items), "reason": result.reason})
+            raw_drug = action.get("drug")
+            if raw_drug is not None and not isinstance(raw_drug, str):
+                record({"error": "'drug' must be a string or null"})
                 continue
-
             drug = _text(action, "drug")
-            if name == "search_labels":
+
+            if name == "list_drugs":
+                call = tools.list_drugs
+            elif name == "search_labels":
                 query = _text(action, "query")
                 if not query:
                     record({"error": "search_labels requires a non-empty 'query'"})
                     continue
-                result = tools.search_labels(query, drug or None)
+                call = partial(tools.search_labels, query, drug or None)
             else:
                 section = _text(action, "section")
                 if not drug or not section:
                     record({"error": "get_section requires 'drug' and 'section'"})
                     continue
-                result = tools.get_section(drug, section)
+                call = partial(tools.get_section, drug, section)
+
+            try:
+                result = call()
+            except Exception as exc:  # noqa: BLE001
+                record({"error": type(exc).__name__})
+                return finish("refuse", ERROR, "tool_error")
+
+            if name == "list_drugs":
+                record({"results": list(result.items), "reason": result.reason})
+                continue
 
             new_chunks = [
                 chunk

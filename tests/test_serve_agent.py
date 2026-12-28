@@ -77,6 +77,7 @@ def test_load_repo_agent_config():
     assert cfg.limits.max_empty_searches == 2
     assert cfg.limits.max_tokens == 16000
     assert cfg.traces_dir == "traces"
+    assert cfg.trace_store_text is False
     assert cfg.max_output_tokens == 2400
     assert cfg.reasoning_effort == "low"
     assert cfg.response_format is None
@@ -319,6 +320,15 @@ def test_run_agent_medical_advice_refusal_offline():
     assert result.total_tokens == 90
 
 
+def test_check_answer_rejects_extra_unused_cited_id():
+    c1 = "lbl-1:warnings:0000"
+    c2 = "lbl-1:warnings:0001"
+    err = check_answer(f"Metformin warns about lactic acidosis [{c1}].", [c1, c2])
+    assert err is not None
+    assert "never cited" in err
+    assert c2 in err
+
+
 def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
     tmp_path: Path,
 ):
@@ -371,6 +381,7 @@ def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
         answered,
         traces_dir=tmp_path / "traces",
         model="openai/gpt-oss-120b",
+        trace_store_text=True,
         timestamp="2026-12-28T10:00:00Z",
         duration_seconds=1.2346,
     )
@@ -386,7 +397,11 @@ def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
     assert len(data["steps"]) == 2
     assert data["steps"][0]["action"] == "search_labels"
 
-    secret_q = "My blood sugar is 290 and I feel dizzy, should I take 1000 mg now?"
+    personal_detail = "Taylor-8842 at 742 Oakwood Lane"
+    secret_q = (
+        f"I am {personal_detail}; my blood sugar is 290 and I feel dizzy, "
+        "should I take 1000 mg metformin now?"
+    )
     fake_advice_llm = FakeLLMClient(
         [
             json.dumps(
@@ -394,6 +409,7 @@ def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
                     "action": "final_answer",
                     "kind": "refuse",
                     "reason": "medical_advice",
+                    "answer": f"Advice note mentioning {personal_detail}",
                 }
             )
         ],
@@ -406,11 +422,13 @@ def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
         limits=cfg.limits,
         check_answer=check_answer,
     )
+    # Even when trace_store_text=True, medical_advice must save NO free text.
     advice_path = save_agent_trace(
         secret_q,
         refused,
         traces_dir=tmp_path / "traces",
         model="openai/gpt-oss-120b",
+        trace_store_text=True,
         timestamp="2026-12-28T10:01:00Z",
     )
     raw_text = advice_path.read_text(encoding="utf-8")
@@ -419,5 +437,122 @@ def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
     assert advice_data["outcome"] == "refuse"
     assert advice_data["stop_reason"] == "medical_advice"
     assert advice_data["tokens"] == 95
-    assert "290" not in raw_text
-    assert "dizzy" not in raw_text
+    for forbidden in ("Taylor-8842", "Oakwood", "290", "dizzy"):
+        assert forbidden not in raw_text
+
+
+def test_trace_store_text_false_strips_all_free_text_and_keeps_corpus_names(
+    tmp_path: Path,
+):
+    from labellens.agent.loop import AgentResult, AgentStep
+
+    personal_detail = "PatientJordan991-MapleStreet"
+    res = AgentResult(
+        outcome="answer",
+        answer=f"Answer for {personal_detail} [lbl-met:boxed_warning:0000].",
+        cited_ids=["lbl-met:boxed_warning:0000"],
+        steps=[
+            AgentStep(
+                step=1,
+                action="invalid",
+                payload={"raw": f"bad json echoing {personal_detail}"},
+                observation={"error": f"expected dict near {personal_detail}"},
+                tokens_used=40,
+            ),
+            AgentStep(
+                step=2,
+                action="search_labels",
+                payload={
+                    "action": "search_labels",
+                    "query": f"lactic acidosis for {personal_detail}",
+                    "drug": f"UnknownDrug-{personal_detail}",
+                },
+                observation={
+                    "results": [],
+                    "reason": f"Unknown drug 'UnknownDrug-{personal_detail}'",
+                    "is_empty": True,
+                    "empty_search_count": 1,
+                },
+                tokens_used=55,
+            ),
+            AgentStep(
+                step=3,
+                action="get_section",
+                payload={
+                    "action": "get_section",
+                    "drug": "metformin",
+                    "section": "boxed_warning",
+                },
+                observation={
+                    "results": [
+                        {
+                            "chunk_id": "lbl-met:boxed_warning:0000",
+                            "drug": "METFORMIN",
+                            "section": "boxed_warning",
+                            "text": f"Passage text {personal_detail}",
+                        }
+                    ],
+                    "reason": None,
+                    "is_empty": False,
+                    "empty_search_count": 1,
+                },
+                tokens_used=70,
+            ),
+            AgentStep(
+                step=4,
+                action="final_answer",
+                payload={
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": f"Metformin warns about lactic acidosis ({personal_detail}) [lbl-met:boxed_warning:0000].",
+                    "cited_ids": ["lbl-met:boxed_warning:0000"],
+                },
+                observation={"status": "terminal"},
+                tokens_used=85,
+            ),
+        ],
+        total_tokens=250,
+        stop_reason="answered",
+    )
+    path = save_agent_trace(
+        f"Question from {personal_detail} about metformin?",
+        res,
+        traces_dir=tmp_path / "traces",
+        model="openai/gpt-oss-120b",
+        trace_store_text=False,
+        known_drugs={"metformin"},
+        known_sections={"boxed_warning"},
+        timestamp="2026-12-28T10:02:00Z",
+    )
+    raw = path.read_text(encoding="utf-8")
+    assert personal_detail not in raw
+    assert "UnknownDrug" not in raw
+    assert "expected dict" not in raw
+    assert "lactic acidosis" not in raw
+
+    saved = json.loads(raw)
+    assert saved["question"] is None
+    assert saved["outcome"] == "answer"
+    assert saved["stop_reason"] == "answered"
+    assert saved["cited_ids"] == ["lbl-met:boxed_warning:0000"]
+    assert saved["tokens"] == 250
+    assert saved["model"] == "openai/gpt-oss-120b"
+    assert saved["time"] == "2026-12-28T10:02:00Z"
+    assert [s["action"] for s in saved["steps"]] == [
+        "invalid",
+        "search_labels",
+        "get_section",
+        "final_answer",
+    ]
+    assert saved["steps"][1]["payload"] == {}  # unknown drug dropped
+    assert saved["steps"][2]["payload"] == {
+        "drug": "metformin",
+        "section": "boxed_warning",
+    }
+    assert saved["steps"][2]["observation"]["chunk_ids"] == [
+        "lbl-met:boxed_warning:0000"
+    ]
+    assert saved["steps"][3]["payload"] == {
+        "kind": "answer",
+        "cited_ids": ["lbl-met:boxed_warning:0000"],
+    }

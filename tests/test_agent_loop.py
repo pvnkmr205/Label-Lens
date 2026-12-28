@@ -6,6 +6,7 @@ from typing import Any
 
 from labellens.agent.loop import (
     ADVICE_REFUSAL,
+    ERROR,
     REFUSAL,
     AgentLimits,
     AgentStep,
@@ -296,3 +297,62 @@ def test_token_budget_stops_before_next_model_call():
     assert res.stop_reason == "token_budget"
     assert res.total_tokens == 1100
     assert len(res.steps) == 2
+
+
+def test_failing_model_call_records_model_error_and_stops():
+    fake = _FakeTools()
+
+    def _boom(question: str, steps: Sequence[AgentStep]):
+        raise RuntimeError("API unreachable with secret details")
+
+    res = run_agent("Metformin warning?", _boom, fake.as_agent_tools())
+    assert res.outcome == "refuse"
+    assert res.answer == ERROR
+    assert res.stop_reason == "model_error"
+    assert res.total_tokens == 0
+    assert len(res.steps) == 1
+    assert res.steps[0].action == "model_error"
+    assert res.steps[0].payload == {}
+    assert res.steps[0].observation == {"error": "RuntimeError"}
+
+
+def test_failing_tool_call_records_tool_error_and_stops():
+    def _failing_search(query: str, drug: str | None = None) -> ToolResult:
+        raise ValueError("index corrupted")
+
+    tools = AgentTools(
+        search_labels=_failing_search,
+        get_section=lambda d, s: ToolResult(),
+        list_drugs=lambda: ToolResult(),
+    )
+    turns = [
+        {"action": "search_labels", "query": "lactic acidosis", "drug": "metformin"}
+    ]
+    res = run_agent("Metformin?", _scripted_chooser(turns), tools)
+    assert res.outcome == "refuse"
+    assert res.answer == ERROR
+    assert res.stop_reason == "tool_error"
+    assert len(res.steps) == 1
+    assert res.steps[0].action == "search_labels"
+    assert res.steps[0].observation == {"error": "ValueError"}
+
+
+def test_non_string_drug_rejected_without_calling_tool():
+    fake = _FakeTools()
+    fake.search_results[("dose", "metformin")] = ToolResult(
+        items=[{"chunk_id": "c1", "text": "Start 500 mg."}]
+    )
+    turns = [
+        {"action": "search_labels", "query": "dose", "drug": ["metformin"]},
+        {"action": "search_labels", "query": "dose", "drug": "metformin"},
+        {
+            "action": "final_answer",
+            "kind": "answer",
+            "answer": "Start 500 mg [c1].",
+            "cited_ids": ["c1"],
+        },
+    ]
+    res = run_agent("Metformin dose?", _scripted_chooser(turns), fake.as_agent_tools())
+    assert res.outcome == "answer"
+    assert res.steps[0].observation == {"error": "'drug' must be a string or null"}
+    assert fake.search_calls == [("dose", "metformin")]

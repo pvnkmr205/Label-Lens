@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,12 +49,13 @@ def _fake_completion(
     completion_tokens: int = 4,
     model: str = "openai/gpt-oss-120b",
     finish_reason: str = "stop",
+    reasoning: str | None = None,
 ) -> Any:
     return SimpleNamespace(
         model=model,
         choices=[
             SimpleNamespace(
-                message=SimpleNamespace(content=content, reasoning=None),
+                message=SimpleNamespace(content=content, reasoning=reasoning),
                 finish_reason=finish_reason,
             )
         ],
@@ -342,3 +344,87 @@ def test_cached_length_truncated_entry_is_rejected_and_refetched(tmp_path: Path)
     assert resp.content == "Complete reply"
     assert resp.cached is False
     assert calls == 1
+
+
+def test_cache_omits_messages_and_reasoning_and_loads_existing_entries(
+    tmp_path: Path,
+):
+    cache_dir = tmp_path / "cache"
+    personal_detail = "Jordan-4419 taking metformin at 918 Elmwood Ave"
+    reasoning_text = f"Internal thinking about {personal_detail}"
+    sdk = _FakeSDKClient(
+        lambda attempt, kwargs: _fake_completion(
+            "Metformin warnings [c1].",
+            reasoning=reasoning_text,
+            prompt_tokens=30,
+            completion_tokens=10,
+        )
+    )
+    client = LLMClient(_cfg(cache_dir), api_key="test-key", sdk_client=sdk)
+    messages = [{"role": "user", "content": f"Question from {personal_detail}"}]
+
+    expected_key = compute_cache_key(
+        provider="groq",
+        base_url="https://api.groq.com/openai/v1",
+        model="openai/gpt-oss-120b",
+        messages=messages,
+        params={
+            "temperature": 0.0,
+            "max_tokens": 128,
+            "reasoning_effort": "low",
+        },
+    )
+
+    first = client.chat(messages)
+    assert first.cache_key == expected_key
+    assert first.reasoning == reasoning_text
+
+    raw_text = (cache_dir / f"{expected_key}.json").read_text(encoding="utf-8")
+    stored = json.loads(raw_text)
+    assert "messages" not in stored
+    assert "reasoning" not in stored
+    assert personal_detail not in raw_text
+    assert "Elmwood" not in raw_text
+
+    second = client.chat(messages)
+    assert second.cached is True
+    assert second.content == "Metformin warnings [c1]."
+    assert second.reasoning is None
+    assert len(sdk.completions.calls) == 1
+
+    # Legacy cache entries containing "messages" and "reasoning" still load cleanly.
+    legacy_messages = [{"role": "user", "content": "Legacy question"}]
+    legacy_key = compute_cache_key(
+        provider="groq",
+        base_url="https://api.groq.com/openai/v1",
+        model="openai/gpt-oss-120b",
+        messages=legacy_messages,
+        params={
+            "temperature": 0.0,
+            "max_tokens": 128,
+            "reasoning_effort": "low",
+        },
+    )
+    (cache_dir / f"{legacy_key}.json").write_text(
+        json.dumps(
+            {
+                "cache_key": legacy_key,
+                "provider": "groq",
+                "base_url": "https://api.groq.com/openai/v1",
+                "model": "openai/gpt-oss-120b",
+                "messages": legacy_messages,
+                "content": "Legacy reply",
+                "reasoning": "Legacy reasoning trace",
+                "finish_reason": "stop",
+                "prompt_tokens": 14,
+                "completion_tokens": 6,
+                "total_tokens": 20,
+            }
+        ),
+        encoding="utf-8",
+    )
+    legacy_resp = client.chat(legacy_messages)
+    assert legacy_resp.cached is True
+    assert legacy_resp.content == "Legacy reply"
+    assert legacy_resp.reasoning == "Legacy reasoning trace"
+    assert len(sdk.completions.calls) == 1
