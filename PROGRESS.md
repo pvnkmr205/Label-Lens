@@ -1,7 +1,7 @@
 # LabelLens progress
 
-Current checkpoint: cp4 (Agent)
-Next task: Remaining cp4 tools, budgets/traces, and agent loop (owner writes agent/)
+Current checkpoint: cp5 (Verifier and safety)
+Next task: Claim verifier, red-team run, 100+ questions, and frozen test set
 Last updated: 2026-12-28
 
 ## Checkpoints
@@ -12,7 +12,7 @@ Tick a box only when everything under "done when" is true, then run:
 - [x] cp1 Data (due 2026-12-27): 50 to 100 labels parsed and validated; data-quality note
 - [x] cp2 Naive RAG (due 2027-01-03): command line returns cited answers; model cache works
 - [x] cp3 Retrieval and golden set (due 2027-01-10): about 50 reviewed questions; dense, BM25 and hybrid compared
-- [ ] cp4 Agent (due 2027-01-17): five tools, budgets, traces; about 75 questions
+- [x] cp4 Agent (due 2027-01-17): five tools, budgets, traces; about 75 questions
 - [ ] cp5 Verifier and safety (due 2027-01-24): claim verdicts; red-team run; 100+ questions, test set frozen
 - [ ] cp6 Full evaluation (due 2027-01-31): all variants on test set, intervals, ten worst answers
 - [ ] cp7 Product (due 2027-02-07): API, interface, Docker, CI, live link or recorded demo
@@ -20,10 +20,12 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Current tasks (cp4)
 - [x] Three label tools in `src/labellens/tools/` (`list_drugs`, `search_labels`, `get_section`)
-- [ ] Remaining cp4 tools, agent loop/budgets/traces (owner writes `agent/`), and ~75 questions
+- [x] Remaining cp4 tools, agent loop/budgets/traces (owner writes `agent/`), and ~75 questions
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+- 2026-12-28: Applied `evals/dev_review_codex_2.md` across `dev-051`..`dev-076`: fixed `dev-059`, `dev-068`, `dev-070`, and `dev-075`, added qualifying Alternatives on `dev-052`, `dev-053`, `dev-054`, and `dev-063` (none creating new groups in `covers_all_groups`, and no Partial alternatives or Context passages added), and marked all 26 rows `reviewed=true`, `reviewed_by="codex"`. Updated `src/labellens/eval/draft_dev.py` (`--validate-only` requires all 75 reviewed with exact counts), regenerated `evals/dev_questions_review.md`, added the `cp3` `N=30` baseline note + figures to `configs/dev_questions.yaml`, and reran `make eval-retrieval` over all `48` answerable dev questions (`dense`: `0.8958`/`0.7212`/`0.6042`, `bm25`: `0.8542`/`0.6437`/`0.4792`, `hybrid`: `0.8958`/`0.7299`/`0.6667`; saved in `docs/retrieval-results.md`). Marked `cp4` done; `make test` passes (`124 passed`, ruff clean). Next: `cp5` (Verifier and safety).
+- 2026-12-28: Reviewed dev-051 through dev-076 against processed chunks; saved verdicts in `evals/dev_review_codex_2.md`. Flagged reference/wording fixes and alternate passages. Questions remain unchanged and unreviewed in the source file. Tests: 124 passed on retry after an intermittent FAISS DLL collection failure; Ruff checks passed. Next: owner review and apply any accepted corrections.
 - 2026-12-28: Expanded `evals/dev_questions.jsonl` from 49 to 75 questions by drafting 26 new unreviewed (`reviewed=false`) items (`dev-051`..`dev-076`: `7 multi_section`, `7 two_drug_comparison`, `4 single_fact`, `3 unanswerable`, `3 personal_advice`, `2 unclear_or_missing_drug`), keeping all original 49 reviewed rows unchanged and reaching `50/50` corpus drug coverage. Verified and grounded all 26 new reference answers and `gold_chunk_ids` against chunk text. Updated `configs/dev_questions.yaml` (`75` target counts), `src/labellens/eval/draft_dev.py` (`validate_mixed_dev_questions`, `extend_dev_questions`, `--extend`, `--validate-only`, mixed `format_review_markdown`), `tests/test_draft_dev.py`, and regenerated `evals/dev_questions_review.md`. Added note to `docs/retrieval-results.md` clarifying it covers only the original 30 answerable questions (without rerunning or overwriting metrics). Next: owner review of the 26 unreviewed dev questions and `cp4` completion check.
 - 2026-12-28: Set `agent.reasoning_effort` to `"low"` in `configs/agent.yaml` (matching `configs/ask.yaml`) and added git-ignored JSON trace saving under `traces/` (`traces_dir` in `configs/agent.yaml`, `.gitignore`, `build_trace_record` / `save_agent_trace` in `src/labellens/serve/agent.py`, omitting `question` text on `medical_advice` refusals; covered offline in `tests/test_serve_agent.py`). Ran 4 live `make agent` queries: Januvia contraindications (`get_section`, `2` steps, `2565` tokens), recommended dose (`ask_clarification`, `1` step, `1135` tokens), Zituvio dose (`get_section` -> `not_found` refusal, `2` steps, `2329` tokens), and Januvia vs Jardiance comparison rerun (`3` steps, `10178` tokens vs `12311` before). Next: expand ~75 eval questions and review `agent/loop.py` findings.
 - 2026-12-28: Connected `src/labellens/agent/loop.py` to the Groq LLM client in `src/labellens/serve/agent.py` (`choose_action`, `make_choose_action`, `check_answer`, `format_agent_output`, `make agent Q="..."`) with prompts, `reasoning_effort: "medium"`, and `max_output_tokens: 2400` in `configs/agent.yaml`, shared sentence splitting in `src/labellens/serve/ask.py`, `LabelToolkit.get_chunk` in `src/labellens/tools/labels.py`, and 10 offline tests in `tests/test_serve_agent.py`. Left `src/labellens/agent/loop.py` unedited. Verified 3 live `make agent` runs: single-drug (`2` steps, `4997` tokens), two-drug comparison (`3` steps, `12311` tokens), and personal advice refusal (`1` step, `1131` tokens), and `make test` passes (`122 passed`, `ruff check` + `ruff format --check` clean). Next: expand ~75 eval questions and review `agent/loop.py` findings.

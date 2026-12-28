@@ -18,6 +18,7 @@ from labellens.eval.draft_dev import (
     validate_mixed_dev_questions,
     validate_reviewed_dev_questions,
 )
+from labellens.eval.draft_dev import main as draft_dev_main
 from labellens.index.chunk import ChunkRecord
 from labellens.llm import LLMResponse
 
@@ -327,3 +328,25 @@ def test_validate_mixed_dev_questions_and_extend_offline(tmp_path: Path):
             cfg,
             require_exact_counts=False,
         )
+
+    # Full validation (--validate-only) requires all rows reviewed and exact counts.
+    with pytest.raises(ValueError, match="reviewed=True"):
+        validate_dev_questions(
+            combined,
+            chunks_by_id,
+            cfg,
+            require_reviewed=True,
+            require_exact_counts=True,
+        )
+    all_reviewed = [
+        q.model_copy(update={"reviewed": True, "reviewed_by": "codex"})
+        for q in combined
+    ]
+    validate_dev_questions(
+        all_reviewed,
+        chunks_by_id,
+        cfg,
+        require_reviewed=True,
+        require_exact_counts=True,
+    )
+    assert callable(draft_dev_main)

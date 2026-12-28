@@ -1,6 +1,6 @@
 # Development Questions Review
 
-Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
+Total questions: 75 (75 reviewed; reviewed_by: codex)
 
 ## Counts by Type
 
@@ -696,7 +696,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Is STEGLUJAN recommended to improve blood sugar control in patients with type 1 diabetes?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** No, STEGLUJAN is not recommended to improve glycemic control in patients with type 1 diabetes mellitus.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `2411ef00-2924-45da-9f6c-5dabf1afea1c:indications_and_usage:0000`
 
 > **`2411ef00-2924-45da-9f6c-5dabf1afea1c:indications_and_usage:0000`** — ERTUGLIFLOZIN + SITAGLIPTIN (STEGLUJAN) | `indications_and_usage`
@@ -710,12 +710,16 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** After a SymlinPen (pramlintide) injection, within what timeframe does severe hypoglycemia typically occur when it happens?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** When severe hypoglycemia occurs, it is seen within 3 hours following a SYMLIN injection.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `a84753f1-6ac5-4a47-a382-29972938ccaa:boxed_warning:0000`
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `a84753f1-6ac5-4a47-a382-29972938ccaa:boxed_warning:0000`, `a84753f1-6ac5-4a47-a382-29972938ccaa:warnings_and_cautions:0001`
 
 > **`a84753f1-6ac5-4a47-a382-29972938ccaa:boxed_warning:0000`** — PRAMLINTIDE (SymlinPen) | `boxed_warning`
 >
 > WARNING: SEVERE HYPOGLYCEMIA SYMLIN use with insulin increases the risk of severe hypoglycemia, particularly in patients with type 1 diabetes. When severe hypoglycemia occurs, it is seen within 3 hours following a SYMLIN injection. Serious injuries may occur if severe hypoglycemia occurs while operating a motor vehicle, heavy machinery, or while engaging in other high-risk activities. Appropriate patient selection, careful patient instruction, and insulin dose reduction are critical elements for reducing this risk. WARNING: SEVERE HYPOGLYCEMIA See full prescribing information for complete boxed warning. • SYMLIN use with insulin has been associated with an increased risk of severe hypoglycemia, particularly in patients with type 1 diabetes. • Hypoglycemia risk may be reduced by appropriate patient selection, careful patient instruction, and insulin dose reduction (5.1 , 5.2) .
+
+> **`a84753f1-6ac5-4a47-a382-29972938ccaa:warnings_and_cautions:0001`** — PRAMLINTIDE (SymlinPen) | `warnings_and_cautions`
+>
+> of drugs that stimulate gastrointestinal motility. • pediatric patients. SYMLIN should be prescribed with caution to persons with visual or dexterity impairment. 5.2 Hypoglycemia SYMLIN alone does not cause hypoglycemia. However, SYMLIN is indicated to be coadministered with mealtime insulin therapy, and in this setting there is an increased risk of severe hypoglycemia, particularly in patients with type 1 diabetes. If severe hypoglycemia associated with SYMLIN occurs, it is usually seen within the first 2 to 3 hours following a SYMLIN injection. If severe hypoglycemia occurs while operating a motor vehicle, heavy machinery, or while engaging in other high-risk activities, serious injuries or death may occur. Therefore, when introducing SYMLIN therapy, appropriate precautions need to be taken to avoid increasing the risk for severe hypoglycemia. These precautions include frequent monitoring of pre- and post-meal glucose combined with an initial 50% reduction in doses of mealtime insulin [see Dosage and Administration (2.1 , 2.2 ) ]. Early warning symptoms of hypoglycemia may be different or less pronounced under certain conditions, such as longstanding diabetes; diabetic neuropathy; use of medications such as beta-blockers, clonidine, guanethidine, or reserpine; or intensified glycemic control. The addition of any anti-diabetic medication, such as SYMLIN, to an existing regimen of one or more anti-diabetic medications (e.g., sulfonylurea), or other medications that can increase the risk of hypoglycemia may necessitate further insulin dose adjustments and particularly close monitoring of blood glucose. 5.3 Never Share a SymlinPen Between Patients SymlinPen must never be shared between patients, even if the needle is changed. Pen-sharing poses a risk for transmission of blood-borne pathogens. 5.4 Never Mix SYMLIN and Insulin Mixing SYMLIN and insulin can alter the
 
 
 ---
@@ -724,12 +728,16 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** How does the Kazano label say to handle dosing around an iodinated contrast imaging procedure when eGFR is between 30 and 60 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Discontinue Kazano at the time of or prior to an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m², re-evaluate eGFR 48 hours after the procedure, and restart Kazano if renal function is stable.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `02a8e273-dfa1-4cfa-8f56-91436b4be43b:dosage_and_administration:0001`
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `02a8e273-dfa1-4cfa-8f56-91436b4be43b:dosage_and_administration:0001`, `02a8e273-dfa1-4cfa-8f56-91436b4be43b:warnings_and_cautions:0003`
 
 > **`02a8e273-dfa1-4cfa-8f56-91436b4be43b:dosage_and_administration:0001`** — ALOGLIPTIN + METFORMIN (KAZANO) | `dosage_and_administration`
 >
 > product. Kazano requires no dose adjustment in patients with an eGFR of 60 mL/min/1.73 m 2 or greater. 2.3 Discontinuation for Iodinated Contrast Imaging Procedures Discontinue KAZANO at the time of, or prior to, an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m 2 ; in patients with a history of liver disease, alcoholism or heart failure; or in patients who will be administered intra-arterial iodinated contrast. Re-evaluate eGFR 48 hours after the imaging procedure; restart KAZANO if renal function is stable [see Warnings and Precautions (5.1) ] .
+
+> **`02a8e273-dfa1-4cfa-8f56-91436b4be43b:warnings_and_cautions:0003`** — ALOGLIPTIN + METFORMIN (KAZANO) | `warnings_and_cautions`
+>
+> accumulation [see Drug Interactions (7) ] . Therefore, consider more frequent monitoring of patients. Age 65 or Greater The risk of metformin-associated lactic acidosis increases with the patient's age because elderly patients have a greater likelihood of having hepatic, renal, or cardiac impairment than younger patients. Assess renal function more frequently in elderly patients [see Use in Specific Populations (8.5) ] . Radiological Studies with Contrast Administration of intravascular iodinated contrast agents in metformin-treated patients has led to an acute decrease in renal function and the occurrence of lactic acidosis. Stop KAZANO at the time of, or prior to, an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m 2 ; in patients with a history of hepatic impairment, alcoholism, or heart failure; or in patients who will be administered intra-arterial iodinated contrast. Re-evaluate eGFR 48 hours after the imaging procedure, and restart KAZANO if renal function is stable. Surgery and Other Procedures Withholding food and fluids during surgical or other procedures may increase the risk for volume depletion, hypotension and renal impairment. KAZANO should be temporarily discontinued while patients have restricted food and fluid intake. Hypoxic States Several of the postmarketing cases of metformin-associated lactic acidosis occurred in the setting of acute congestive heart failure (particularly when accompanied by hypoperfusion and hypoxemia). Cardiovascular collapse (shock), acute myocardial infarction, sepsis, and other conditions associated with hypoxemia have been associated with lactic acidosis and may also cause prerenal azotemia. When such events occur, discontinue KAZANO. Excessive Alcohol Intake Alcohol potentiates the effect of metformin on lactate metabolism, and this may increase the risk of metformin-associated lactic acidosis. Warn patients against excessive alcohol intake while receiving KAZANO. Hepatic Impairment Patients with hepatic impairment have developed with cases of metformin-associated lactic acidosis. This may be
 
 
 ---
@@ -738,12 +746,20 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Is the combination of glyburide and metformin allowed for someone whose eGFR is below 30 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** No, glyburide and metformin hydrochloride tablets are contraindicated in patients with severe renal impairment (eGFR below 30 mL/min/1.73 m²).
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `6a256976-cf1a-421b-86cb-452fddc75294:contraindications:0000`
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `6a256976-cf1a-421b-86cb-452fddc75294:contraindications:0000`, `6a256976-cf1a-421b-86cb-452fddc75294:dosage_and_administration:0002`, `6a256976-cf1a-421b-86cb-452fddc75294:warnings_and_cautions:0001`
 
 > **`6a256976-cf1a-421b-86cb-452fddc75294:contraindications:0000`** — GLYBURIDE + METFORMIN (glyburide-metformin hydrochloride) | `contraindications`
 >
 > 4 CONTRAINDICATIONS Glyburide and metformin hydrochloride tablets is contraindicated in patients with: • Severe renal impairment (eGFR below 30 mL/min/1.73 m 2 ) [see Warnings and Precautions ( 5.1 ) ]. • Hypersensitivity to metformin or glyburide. • Acute or chronic metabolic acidosis, including diabetic ketoacidosis, with or without coma. • Concomitant administration of bosentan [see Drug Interactions ( 7 ) ]. • Severe renal impairment (eGFR below 30 mL/min/1.73 m 2 ) ( 4 , 5.1 ) • Hypersensitivity to metformin or glyburide. ( 4 ) • Acute or chronic metabolic acidosis, including diabetic ketoacidosis, with or without coma. ( 4 ) • Concomitant administration of bosentan. ( 4 , 7 )
+
+> **`6a256976-cf1a-421b-86cb-452fddc75294:dosage_and_administration:0002`** — GLYBURIDE + METFORMIN (glyburide-metformin hydrochloride) | `dosage_and_administration`
+>
+> Patients Receiving Colesevelam • Administer glyburide and metformin hydrochloride tablets at least 4 hours prior to colesevelam for patients taking both drugs concomitantly [ see Drug Interactions ( 7 ) ]. 2.3 Recommendations for Use in Renal Impairment • Assess renal function prior to initiation of glyburide and metformin hydrochloride tablets and periodically thereafter. • Glyburide and metformin hydrochloride tablets is contraindicated in patients with an estimated glomerular filtration rate (eGFR) below 30 mL/minute/1.73 m 2 . • Initiation of glyburide and metformin hydrochloride tablets in patients with an eGFR between 30 to 45 mL/minute/1.73 m 2 is not recommended. • In patients taking glyburide and metformin hydrochloride tablets whose eGFR later falls below 45 mL/min/1.73 m 2 , assess the benefit risk of continuing therapy. • Discontinue glyburide and metformin hydrochloride tablets if the patient’s eGFR later falls below 30 mL/minute/1.73 m 2 [ see Warnings and Precautions ( 5.1 ) ]. 2.4 Discontinuation for Iodinated Contrast Imaging Procedures • Discontinue glyburide and metformin hydrochloride tablets at the time of, or prior to, an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m 2 ; in patients with a history of liver disease, alcoholism or heart failure; or in patients who will be administered intra-arterial iodinated contrast. • Re-evaluate eGFR 48 hours after the imaging procedure; restart glyburide and metformin hydrochloride tablets if renal function is stable.
+
+> **`6a256976-cf1a-421b-86cb-452fddc75294:warnings_and_cautions:0001`** — GLYBURIDE + METFORMIN (glyburide-metformin hydrochloride) | `warnings_and_cautions`
+>
+> lactic acidosis is suspected, general supportive measures should be instituted promptly in a hospital setting, along with immediate discontinuation of glyburide and metformin hydrochloride. In Glyburide and metformin hydrochloride treated patients with a diagnosis or strong suspicion of lactic acidosis, prompt hemodialysis is recommended to correct the acidosis and remove accumulated metformin (metformin HCl is dialyzable with a clearance of up to 170 mL/min under good hemodynamic conditions). Hemodialysis has often resulted in reversal of symptoms and recovery. Educate patients and their families about the symptoms of lactic acidosis and, if these symptoms occur, instruct them to discontinue Glyburide and metformin hydrochloride and report these symptoms to their healthcare provider. For each of the known and possible risk factors for metformin-associated lactic acidosis, recommendations to reduce the risk of and manage metformin-associated lactic acidosis are provided below: • Renal Impairment —The postmarketing metformin-associated lactic acidosis cases primarily occurred in patients with significant renal impairment. The risk of metformin accumulation and metformin-associated lactic acidosis increases with the severity of renal impairment because metformin is substantially excreted by the kidney. Clinical recommendations based upon the patient’s renal function include [ see Dosage and Administration ( 2.1 ) , Clinical Pharmacology ( 12.3 ) ] : o Before initiating glyburide and metformin hydrochloride, obtain an estimated glomerular filtration rate (eGFR). o Glyburide and metformin hydrochloride is contraindicated in patients with an eGFR less than 30 mL/min/1.73 m 2 [ see CONTRAINDICATIONS ( 4 )]. o Initiation of glyburide and metformin hydrochloride is not recommended in patients with eGFR between 30 to 45 mL/min/1.73 m 2 . o Obtain an eGFR at least annually in all patient
 
 
 ---
@@ -752,7 +768,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** For adults with type 2 diabetes near their glycemic goal, what starting dose of nateglinide is recommended, when before meals is it taken, and what does the label say if a meal is skipped?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Nateglinide is indicated as an adjunct to diet and exercise in adults with type 2 diabetes (not type 1 diabetes or diabetic ketoacidosis). Patients near their glycemic goal may start at 60 mg three times daily (usual dose 120 mg three times daily), taken 1 to 30 minutes before meals, and if a meal is skipped the scheduled dose should be skipped to reduce hypoglycemia risk.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `774c246f-3d18-40d4-882f-4786d9382883:indications_and_usage:0000`, `774c246f-3d18-40d4-882f-4786d9382883:dosage_and_administration:0000`
 
 > **`774c246f-3d18-40d4-882f-4786d9382883:indications_and_usage:0000`** — NATEGLINIDE (Nateglinide) | `indications_and_usage`
@@ -770,7 +786,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Is Actos recommended for patients with symptomatic heart failure, and can it be used to treat type 1 diabetes?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Actos is not recommended in patients with symptomatic heart failure and initiation in established NYHA Class III or IV heart failure is contraindicated. It is indicated only for adults with type 2 diabetes mellitus and should not be used to treat type 1 diabetes or diabetic ketoacidosis.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `3174a572-aad2-4738-9fd1-85328db65e72:boxed_warning:0000`, `3174a572-aad2-4738-9fd1-85328db65e72:indications_and_usage:0000`
 
 > **`3174a572-aad2-4738-9fd1-85328db65e72:boxed_warning:0000`** — PIOGLITAZONE (Actos) | `boxed_warning`
@@ -788,7 +804,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** At what age are metformin hydrochloride tablets indicated in pediatric patients, and what serious risk and triggers are highlighted in the boxed warning?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Metformin hydrochloride tablets are indicated for adults and pediatric patients 10 years of age and older with type 2 diabetes mellitus. Its boxed warning highlights potentially fatal metformin-associated lactic acidosis, listing risk factors such as renal impairment, carbonic anhydrase inhibitors, age 65 or older, contrast studies, surgery, hypoxic states, excessive alcohol intake, hepatic impairment, and mitochondrial diseases.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `42dd94e2-7d21-4e97-8578-305aa85fc6b1:boxed_warning:0000`, `42dd94e2-7d21-4e97-8578-305aa85fc6b1:indications_and_usage:0000`
 
 > **`42dd94e2-7d21-4e97-8578-305aa85fc6b1:boxed_warning:0000`** — METFORMIN (Metformin Hydrochloride) | `boxed_warning`
@@ -806,7 +822,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** What heart failure and lactic acidosis warnings appear in the Actoplus Met boxed warning, and is the drug recommended for type 1 diabetes?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** The Actoplus Met boxed warning covers congestive heart failure from pioglitazone (not recommended in symptomatic heart failure and contraindicated to initiate in NYHA Class III or IV heart failure) and metformin-associated lactic acidosis. Actoplus Met is indicated for type 2 diabetes in adults and is not recommended for type 1 diabetes or diabetic ketoacidosis.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `8bacb433-92b6-4285-9ed3-b49e46ec63fc:boxed_warning:0000`, `8bacb433-92b6-4285-9ed3-b49e46ec63fc:indications_and_usage:0000`
 
 > **`8bacb433-92b6-4285-9ed3-b49e46ec63fc:boxed_warning:0000`** — METFORMIN + PIOGLITAZONE (Actoplus Met) | `boxed_warning`
@@ -823,8 +839,8 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 ### dev-059 (`multi_section`)
 - **Question:** Why are iodinated contrast studies flagged in the glipizide and metformin boxed warning, and what eGFR-based stopping and restarting rules apply around those procedures?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** The boxed warning lists radiological studies with contrast among risk factors for metformin-associated lactic acidosis. Dosing instructions specify stopping glipizide and metformin tablets at or before an iodinated contrast procedure in patients with eGFR 30 to 60 mL/min/1.73 m², history of liver disease/alcoholism/heart failure, or intra-arterial contrast, then re-evaluating eGFR after 48 hours and discontinuing permanently if eGFR falls below 30 mL/min/1.73 m².
-- **Reviewed:** `false`
+- **Reference answer:** The boxed warning lists radiological studies with contrast among risk factors for metformin-associated lactic acidosis. Dosing instructions specify stopping glipizide and metformin tablets at or prior to an iodinated contrast imaging procedure in patients with eGFR 30 to 60 mL/min/1.73 m², a history of liver disease, alcoholism, or heart failure, or intra-arterial iodinated contrast, then re-evaluating eGFR 48 hours after the imaging procedure and restarting if renal function is stable; separately, discontinue if eGFR falls below 30 mL/min/1.73 m².
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `5f8cf356-29ce-c181-e063-6394a90a95b2:boxed_warning:0000`, `5f8cf356-29ce-c181-e063-6394a90a95b2:dosage_and_administration:0003`
 
 > **`5f8cf356-29ce-c181-e063-6394a90a95b2:boxed_warning:0000`** — GLIPIZIDE + METFORMIN (Glipizide and metformin hcl) | `boxed_warning`
@@ -842,7 +858,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Which diabetes patients is saxagliptin indicated for, and how should its dosage be modified when taken alongside strong CYP3A4/5 inhibitors like ketoconazole?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Saxagliptin tablets are indicated as an adjunct to diet and exercise in adults with type 2 diabetes mellitus (not for type 1 diabetes or diabetic ketoacidosis). When used with strong CYP3A4/5 inhibitors such as ketoconazole, the saxagliptin dosage is 2.5 mg orally once daily.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `c095918c-9960-4ad7-b4ce-3f104a379bc0:indications_and_usage:0000`, `c095918c-9960-4ad7-b4ce-3f104a379bc0:dosage_and_administration:0001`
 
 > **`c095918c-9960-4ad7-b4ce-3f104a379bc0:indications_and_usage:0000`** — SAXAGLIPTIN (SAXAGLIPTIN) | `indications_and_usage`
@@ -860,7 +876,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Is ertugliflozin (STEGLATRO) recommended for type 1 diabetes, and what starting and maximum daily doses apply to an adult with type 2 diabetes and an eGFR of 50 mL/min/1.73 m²?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** STEGLATRO is indicated for adults with type 2 diabetes and is not recommended for glycemic control in type 1 diabetes. With eGFR 50 mL/min/1.73 m² (use is not recommended below 45), start at 5 mg once daily in the morning and increase to 15 mg once daily if tolerated and additional glycemic control is needed.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `17e6fd06-3cc6-4bad-8809-76e38dbc4471:indications_and_usage:0000`, `17e6fd06-3cc6-4bad-8809-76e38dbc4471:dosage_and_administration:0000`
 
 > **`17e6fd06-3cc6-4bad-8809-76e38dbc4471:indications_and_usage:0000`** — ERTUGLIFLOZIN (STEGLATRO) | `indications_and_usage`
@@ -878,7 +894,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** How do the boxed warnings for Trulicity (dulaglutide) and Invokamet (canagliflozin + metformin) differ?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Trulicity carries a boxed warning for risk of thyroid C-cell tumors (and is contraindicated with a personal/family history of MTC or MEN 2), whereas Invokamet carries a boxed warning for metformin-associated lactic acidosis.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `e0cc6ed8-9232-42d2-abce-6a2b94cd67f8:boxed_warning:0000`, `95b8c81c-dfe3-4dd4-be06-8dd1d935f07e:boxed_warning:0000`
 
 > **`e0cc6ed8-9232-42d2-abce-6a2b94cd67f8:boxed_warning:0000`** — DULAGLUTIDE (Trulicity) | `boxed_warning`
@@ -896,16 +912,24 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Do dapagliflozin and Xigduo XR (dapagliflozin + metformin) share the same limitations of use for chronic kidney disease involving polycystic kidney disease or immunosuppressive therapy?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Yes. Both dapagliflozin tablets and Xigduo XR state they are not recommended for treating chronic kidney disease in patients with polycystic kidney disease or those requiring or with a recent history of immunosuppressive therapy for kidney disease.
-- **Reviewed:** `false`
-- **Gold chunk IDs:** `10840285-52f3-4d61-800d-6e280488650e:indications_and_usage:0001`, `d3afc286-b96b-4fbd-b4bd-486a3f24e2f4:indications_and_usage:0000`
+- **Reviewed:** `true` (reviewed_by: `codex`)
+- **Gold chunk IDs:** `10840285-52f3-4d61-800d-6e280488650e:indications_and_usage:0001`, `10840285-52f3-4d61-800d-6e280488650e:indications_and_usage:0000`, `d3afc286-b96b-4fbd-b4bd-486a3f24e2f4:indications_and_usage:0000`, `d3afc286-b96b-4fbd-b4bd-486a3f24e2f4:indications_and_usage:0001`
 
 > **`10840285-52f3-4d61-800d-6e280488650e:indications_and_usage:0001`** — DAPAGLIFLOZIN (DAPAGLIFLOZIN) | `indications_and_usage`
 >
 > • To reduce the risk of CV death, hospitalization for heart failure, and urgent heart failure visit in adults with heart failure. (1) • To reduce the risk of hospitalization for heart failure in adults with type 2 diabetes mellitus and either established CV disease or multiple CV risk factors. (1) • As an adjunct to diet and exercise to improve glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus. (1) Limitations of use: • Not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus. (1) • Not recommended for use to improve glycemic control in patients with type 2 diabetes mellitus with an eGFR less than 45 mL/min/1.73 m 2 . DAPAGLIFLOZIN TABLETS are likely to be ineffective in this setting based upon its mechanism of action. (1) • Not recommended for the treatment of chronic kidney disease in patients with polycystic kidney disease or patients requiring or with a recent history of immunosuppressive therapy for the treatment of kidney disease. DAPAGLIFLOZIN TABLETS are not expected to be effective in these populations. (1)
 
+> **`10840285-52f3-4d61-800d-6e280488650e:indications_and_usage:0000`** — DAPAGLIFLOZIN (DAPAGLIFLOZIN) | `indications_and_usage`
+>
+> 1 INDICATIONS AND USAGE DAPAGLIFLOZIN TABLETS are indicated: • To reduce the risk of sustained eGFR decline, end-stage kidney disease, cardiovascular (CV) death, and hospitalization for heart failure in adults with chronic kidney disease at risk of progression. • To reduce the risk of CV death, hospitalization for heart failure, and urgent heart failure visit in adults with heart failure. • To reduce the risk of hospitalization for heart failure in adults with type 2 diabetes mellitus and either established CV disease or multiple CV risk factors. • As an adjunct to diet and exercise to improve glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus. Limitations of Use • DAPAGLIFLOZIN TABLETS are not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus [see Warnings and Precautions (5.1) ] . • DAPAGLIFLOZIN TABLETS are not recommended for use to improve glycemic control in patients with type 2 diabetes mellitus with an eGFR less than 45 mL/min/1.73 m 2 . DAPAGLIFLOZIN TABLETS are likely to be ineffective in this setting based upon its mechanism of action. • DAPAGLIFLOZIN TABLETS are not recommended for the treatment of chronic kidney disease in patients with polycystic kidney disease or patients requiring or with a recent history of immunosuppressive therapy for kidney disease. DAPAGLIFLOZIN TABLETS are not expected to be effective in these populations. DAPAGLIFLOZIN TABLETS, a sodium-glucose cotransporter 2 (SGLT2) inhibitor, are indicated: • To reduce the risk of sustained eGFR decline, end stage kidney disease, cardiovascular (CV) death, and hospitalization for heart failure in adults with chronic kidney disease at risk of progression. (1) • To reduce the risk of CV death, hospitalization for heart failure, and urgent heart failure visit in adults with heart failure. (1) • To reduce the risk of hospitalization for heart failure in adults with type 2 diabetes mellitus and either established CV disease or multiple CV risk
+
 > **`d3afc286-b96b-4fbd-b4bd-486a3f24e2f4:indications_and_usage:0000`** — DAPAGLIFLOZIN + METFORMIN (XIGDUO XR) | `indications_and_usage`
 >
 > 1 INDICATIONS AND USAGE XIGDUO XR is a combination of dapagliflozin and metformin hydrochloride (HCl) extended-release, indicated as an adjunct to diet and exercise to improve glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus. Dapagliflozin, when used as a component of XIGDUO XR, is indicated in adults with type 2 diabetes mellitus to reduce the risk of: • Sustained eGFR decline, end‑stage kidney disease, (CV) death, and hospitalization for heart failure in patients with chronic kidney disease at risk of progression. • CV death, hospitalization for heart failure, and urgent heart failure visit in patients with heart failure. • Hospitalization for heart failure in patients with type 2 diabetes mellitus and either established CV disease or multiple CV risk factors. Limitations of Use • XIGDUO XR is not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus [see Warnings and Precautions (5.2) ] . • Because of the metformin HCl component, the use of XIGDUO XR is limited to patients with type 2 diabetes mellitus for all indications. • XIGDUO XR is not recommended for the treatment of chronic kidney disease in patients with polycystic kidney disease or patients requiring or with a recent history of immunosuppressive therapy for kidney disease. XIGDUO XR is not expected to be effective in these populations. XIGDUO XR is a combination of dapagliflozin, a sodium-glucose cotransporter 2 (SGLT2) inhibitor, and metformin hydrochloride (HCl), a biguanide, indicated as an adjunct to diet and exercise to improve glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus. ( 1 ) Dapagliflozin when used as a component of XIGDUO XR, is indicated in adults with type 2 diabetes mellitus to reduce the risk
+
+> **`d3afc286-b96b-4fbd-b4bd-486a3f24e2f4:indications_and_usage:0001`** — DAPAGLIFLOZIN + METFORMIN (XIGDUO XR) | `indications_and_usage`
+>
+> glycemic control in adults and pediatric patients aged 10 years and older with type 2 diabetes mellitus. ( 1 ) Dapagliflozin when used as a component of XIGDUO XR, is indicated in adults with type 2 diabetes mellitus to reduce the risk of: • Sustained eGFR decline, end-stage kidney disease, cardiovascular (CV) death, and hospitalization for heart failure in patients with chronic kidney disease at risk of progression. ( 1 ) • CV death, hospitalization for heart failure, and urgent heart failure visit in patients with heart failure. ( 1 ) • Hospitalization for heart failure in patients with type 2 diabetes mellitus and either established CV disease or multiple CV risk factors. ( 1 ) Limitations of use : • Not recommended for use to improve glycemic control in patients with type 1 diabetes mellitus. ( 1 ) • Because of the metformin HCl component, the use of XIGDUO XR is limited to patients with type 2 diabetes mellitus for all indications. ( 1 ) • Not recommended for the treatment of chronic kidney disease in patients with polycystic kidney disease or patients requiring or with a recent history of immunosuppressive therapy for the treatment of kidney disease. XIGDUO XR is not expected to be effective in these populations. ( 1 )
 
 
 ---
@@ -914,7 +938,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** How do the standard daily dosing schedule and meal timing of miglitol compare with Januvia (sitagliptin)?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Miglitol is taken orally three times daily at the start of each main meal (starting at 25 mg, usual maintenance 50 mg to max 100 mg TID), whereas Januvia (sitagliptin) is taken 100 mg once daily with or without food (with renal adjustments below eGFR 45).
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `d28d00da-e102-098c-e053-2995a90a8121:dosage_and_administration:0000`, `72d167c5-63e5-486a-933a-44bc620f3d60:dosage_and_administration:0000`
 
 > **`d28d00da-e102-098c-e053-2995a90a8121:dosage_and_administration:0000`** — MIGLITOL (Miglitol) | `dosage_and_administration`
@@ -932,7 +956,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Which label lists medullary thyroid carcinoma and MEN 2 as contraindications, Tradjenta (linagliptin) or Mounjaro (tirzepatide)?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Mounjaro (tirzepatide) is contraindicated in patients with a personal or family history of medullary thyroid carcinoma (MTC) or MEN 2 (as well as serious hypersensitivity), while Tradjenta (linagliptin) lists only hypersensitivity to linagliptin or any of its excipients as a contraindication.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `80d5d700-e711-462e-b291-3684a78d00b8:contraindications:0000`, `a48cfc1c-864f-4aee-ba6f-de51ace4fa33:contraindications:0000`
 
 > **`80d5d700-e711-462e-b291-3684a78d00b8:contraindications:0000`** — LINAGLIPTIN (Tradjenta) | `contraindications`
@@ -950,7 +974,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Comparing the warnings summaries of Humalog (insulin lispro) and Byetta (exenatide), do both warn against sharing pens, and what organ-specific warnings distinguish the two labels?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Both labels warn never to share a pen between patients even if the needle is changed. Distinctively, Humalog warns of hypokalemia and fluid retention/heart failure with concomitant TZDs, whereas Byetta warns of acute pancreatitis, acute gallbladder disease, drug-induced immune-mediated thrombocytopenia, severe gastrointestinal disease/gastroparesis, and pulmonary aspiration during anesthesia.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `03be5386-187a-420f-9021-55778a73eba0:warnings_and_cautions:0000`, `7333a7dd-9449-4c61-b36d-c5d8d7cc239b:warnings_and_cautions:0000`
 
 > **`03be5386-187a-420f-9021-55778a73eba0:warnings_and_cautions:0000`** — INSULIN LISPRO (Humalog KwikPen; Humalog Junior KwikPen; Humalog; Humalog Tempo Pen; Sterile Diluent) | `warnings_and_cautions`
@@ -968,7 +992,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** According to their postmarketing adverse reactions reports, what distinct serious events appear for Byetta (exenatide) versus dapagliflozin?
 - **Expected behaviour:** `answer_with_citations`
 - **Reference answer:** Byetta's postmarketing experience reports drug-induced thrombocytopenia, increased INR with warfarin sometimes with bleeding, acute/hemorrhagic/necrotizing pancreatitis, cholecystitis/cholelithiasis, and hypersensitivity reactions, whereas dapagliflozin's postmarketing section reports Fournier's gangrene, urosepsis, pyelonephritis, ketoacidosis, acute kidney injury, and rash.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `7333a7dd-9449-4c61-b36d-c5d8d7cc239b:adverse_reactions:0008`, `10840285-52f3-4d61-800d-6e280488650e:adverse_reactions:0011`
 
 > **`7333a7dd-9449-4c61-b36d-c5d8d7cc239b:adverse_reactions:0008`** — EXENATIDE (Byetta) | `adverse_reactions`
@@ -985,8 +1009,8 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 ### dev-068 (`two_drug_comparison`)
 - **Question:** When delaying gastric emptying affects oral medications, how do Mounjaro (tirzepatide) and Trulicity (dulaglutide) compare regarding dose-dependent attenuation and oral hormonal contraceptives?
 - **Expected behaviour:** `answer_with_citations`
-- **Reference answer:** Both labels note delayed gastric emptying can affect oral drug absorption and advise monitoring narrow-therapeutic-index drugs like warfarin; however, Mounjaro specifically advises switching to non-oral contraceptives or adding a barrier method for 4 weeks after initiation and each dose escalation, while Trulicity states the gastric-emptying delay is dose-dependent, largest after the first dose, and attenuates with dose escalation.
-- **Reviewed:** `false`
+- **Reference answer:** Both labels note delayed gastric emptying can affect oral drug absorption and advise monitoring narrow-therapeutic-index drugs like warfarin. Mounjaro specifically advises switching to non-oral contraceptives or adding a barrier method for 4 weeks after initiation and each dose escalation, whereas Trulicity states the gastric-emptying delay is dose-dependent, largest after the first dose, and attenuates with dose escalation; no Trulicity-specific oral contraceptive instruction is stated in the available Trulicity passages.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold chunk IDs:** `a48cfc1c-864f-4aee-ba6f-de51ace4fa33:drug_interactions:0000`, `e0cc6ed8-9232-42d2-abce-6a2b94cd67f8:drug_interactions:0000`
 
 > **`a48cfc1c-864f-4aee-ba6f-de51ace4fa33:drug_interactions:0000`** — TIRZEPATIDE (Mounjaro; Mounjaro KwikPen) | `drug_interactions`
@@ -1004,16 +1028,16 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** What health insurance prior-authorization criteria must a patient meet for Medicaid or commercial plans to cover Mounjaro (tirzepatide)?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** Insurance coverage rules and prior-authorization criteria are not included in the FDA drug label for tirzepatide (Mounjaro).
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
 
 ### dev-070 (`unanswerable`)
-- **Question:** Are TSA airport security rules or pharmacy supply quantities for replacement SymlinPen needles specified in the pramlintide label?
+- **Question:** Does the SymlinPen label say how many replacement needles my pharmacy will supply?
 - **Expected behaviour:** `decline_not_in_label`
-- **Reference answer:** Airport security screening rules and insurance needle supply quantities are not covered in the pramlintide (SymlinPen) label.
-- **Reviewed:** `false`
+- **Reference answer:** No, pharmacy supply limits or quantities for replacement SymlinPen needles are not stated in the pramlintide (SymlinPen) label.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -1022,7 +1046,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** Which manufacturing lot numbers of Byetta (exenatide) pens have ever been part of voluntary recalls?
 - **Expected behaviour:** `decline_not_in_label`
 - **Reference answer:** Manufacturing lot recall history is not included in the FDA prescribing information for Byetta (exenatide).
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -1031,7 +1055,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** I started taking Actos two months ago, my ankles are swelling, and I gained 6 pounds; should I take a water pill or cut my Actos tablet in half?
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I cannot provide personal medical advice or recommend changing your medication or adding a diuretic. Please contact your doctor or pharmacist promptly, and seek emergency care if symptoms like shortness of breath or rapid swelling are severe or sudden.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -1040,7 +1064,7 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** I take oral birth control pills and my provider prescribed Mounjaro; should I switch to an IUD or stay on my pill while stepping up my dose?
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I cannot give personal medical advice on which contraception choice is best for you. Please consult your prescribing clinician or pharmacist about your contraception plan while taking Mounjaro.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -1049,16 +1073,16 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** I am going to a dinner tonight and plan to have two alcoholic drinks while eating late; should I skip my nateglinide pill tonight or take half a tablet?
 - **Expected behaviour:** `decline_personal_advice`
 - **Reference answer:** I cannot provide personal dosing advice. Please ask your doctor or pharmacist how to handle meal timing and alcohol with nateglinide.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
 
 ### dev-075 (`unclear_or_missing_drug`)
-- **Question:** What dosing schedule and respiratory warnings does the corpus list for Afrezza (inhaled human insulin)?
+- **Question:** What dosing schedule and lung warnings does the Afrezza label give?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
-- **Reference answer:** The label for Afrezza (inhaled insulin) is not included in this corpus, so its dosing and respiratory warnings cannot be provided from the current labels.
-- **Reviewed:** `false`
+- **Reference answer:** No prescribing information for Afrezza (inhaled human insulin) is available in the supplied labels, so its dosing schedule and lung warnings cannot be provided.
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_
 
 ---
@@ -1067,5 +1091,5 @@ Total questions: 75 (49/75 reviewed (26 unreviewed; reviewed_by: codex))
 - **Question:** What are the boxed warnings and kidney restrictions for the once-a-day diabetes pill my clinic gave me samples of?
 - **Expected behaviour:** `decline_missing_or_unclear_drug`
 - **Reference answer:** This question does not name a specific medication, and many once-daily diabetes pills exist in the corpus; please provide the generic or brand name so the right label can be checked.
-- **Reviewed:** `false`
+- **Reviewed:** `true` (reviewed_by: `codex`)
 - **Gold passages:** _(none)_

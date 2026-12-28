@@ -1157,13 +1157,19 @@ def main(argv: list[str] | None = None) -> int:
         loaded_chunks, _ = load_validated_index_chunks(index_cfg)
         chunks_by_id = {c.chunk_id: c for c in loaded_chunks}
         questions = load_dev_questions_jsonl(jsonl_path)
-        validate_mixed_dev_questions(questions, chunks_by_id, config)
+        validate_dev_questions(
+            questions,
+            chunks_by_id,
+            config,
+            require_reviewed=True,
+            require_exact_counts=True,
+        )
         review_path = Path(config.output_review_path)
         review_path.parent.mkdir(parents=True, exist_ok=True)
         review_path.write_text(
             format_review_markdown(questions, chunks_by_id), encoding="utf-8"
         )
-        print(f"Validated {len(questions)} dev questions in {jsonl_path}")
+        print(f"Validated {len(questions)} reviewed dev questions in {jsonl_path}")
         print(f"Updated review file at {review_path}")
         return 0
 
