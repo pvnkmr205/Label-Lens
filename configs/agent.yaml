@@ -1,0 +1,4 @@
+agent:
+  max_lookups: 6
+  max_empty_searches: 2
+  max_tokens: 16000

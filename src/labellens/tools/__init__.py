@@ -1,3 +1,10 @@
+from labellens.tools.adapters import (
+    adapt_list_drugs_result,
+    adapt_search_labels_result,
+    adapt_section_result,
+    build_agent_tools,
+    load_agent_limits,
+)
 from labellens.tools.labels import (
     DrugEntry,
     LabelToolkit,
@@ -23,9 +30,14 @@ __all__ = [
     "SectionChunk",
     "SectionResult",
     "ToolsConfig",
+    "adapt_list_drugs_result",
+    "adapt_search_labels_result",
+    "adapt_section_result",
+    "build_agent_tools",
     "clear_tool_cache",
     "get_section",
     "list_drugs",
+    "load_agent_limits",
     "load_tools_config",
     "search_labels",
 ]

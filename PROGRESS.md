@@ -24,6 +24,7 @@ Tick a box only when everything under "done when" is true, then run:
 
 ## Session log
 Newest first: date, what was done, what is next, what is broken.
+- 2026-12-28: Added `tests/test_agent_loop.py` (9 offline tests for `src/labellens/agent/loop.py`), `src/labellens/tools/adapters.py` + `tests/test_tool_adapters.py` (3 offline tests adapting tool outputs into `ToolResult` with `"chunk_id"` on every item), and `configs/agent.yaml` (agent loop limits). Left `src/labellens/agent/loop.py` unedited per instructions and reported review findings. Next: review findings on `src/labellens/agent/loop.py` and continue cp4. Broken: `ruff format --check .` inside `make test` fails on `src/labellens/agent/loop.py` (missing trailing newline at EOF).
 
 - 2026-12-28: Started `cp4` with three plain typed tool functions in
   `src/labellens/tools/labels.py` (exported in `src/labellens/tools/__init__.py`) and
