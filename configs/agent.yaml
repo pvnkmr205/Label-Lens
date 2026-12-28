@@ -4,6 +4,7 @@ agent:
   max_tokens: 16000
   llm_config_path: "configs/llm.yaml"
   tools_config_path: "configs/tools.yaml"
+  verify_config_path: "configs/verify.yaml"
   traces_dir: "traces"
   trace_store_text: false
   max_output_tokens: 2400

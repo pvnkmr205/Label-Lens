@@ -24,6 +24,13 @@ from labellens.agent.loop import (
 )
 from labellens.llm import LLMClient, load_llm_config
 from labellens.serve.ask import ChatClientProtocol, split_answer_segments
+from labellens.serve.verifier import (
+    VerificationAttempt,
+    apply_verification,
+    build_verified_check_hook,
+    load_verify_config,
+    make_toolkit_passage_lookup,
+)
 from labellens.tools.adapters import DEFAULT_AGENT_CONFIG_PATH, build_agent_tools
 from labellens.tools.labels import LabelToolkit
 
@@ -39,6 +46,7 @@ class AgentServeConfig:
     limits: AgentLimits
     llm_config_path: str
     tools_config_path: str
+    verify_config_path: str
     traces_dir: str
     trace_store_text: bool
     max_output_tokens: int
@@ -108,6 +116,7 @@ def load_agent_config(
         limits=limits,
         llm_config_path=_require_str(cfg, "llm_config_path", "agent"),
         tools_config_path=_require_str(cfg, "tools_config_path", "agent"),
+        verify_config_path=_require_str(cfg, "verify_config_path", "agent"),
         traces_dir=_require_str(cfg, "traces_dir", "agent"),
         trace_store_text=_require_bool(cfg, "trace_store_text", "agent"),
         max_output_tokens=_require_positive_int(cfg, "max_output_tokens", "agent"),
@@ -387,9 +396,22 @@ def format_agent_output(
     config: AgentServeConfig,
     toolkit: LabelToolkit | None = None,
     show_passages: bool = False,
+    removed_claims_count: int = 0,
+    judge_tokens: int = 0,
+    verification_decision: str | None = None,
 ) -> str:
     """Format the agent answer, cited sources, step trace, and totals."""
     lines: list[str] = [f"Question: {question.strip()}", "", result.answer]
+    if removed_claims_count > 0:
+        lines.extend(
+            [
+                "",
+                (
+                    f"[Verifier removed {removed_claims_count} unsupported claim(s); "
+                    "showing only kept sentences and their citations.]"
+                ),
+            ]
+        )
 
     step_chunks = _collect_step_chunks(result.steps)
     lines.extend(["", "Sources:"])
@@ -429,10 +451,14 @@ def format_agent_output(
         lines.append("  (none)")
 
     lines.extend(["", config.disclaimer])
-    lines.append(
+    footer = (
         f"[outcome={result.outcome} | stop_reason={result.stop_reason} | "
-        f"steps={len(result.steps)} | total_tokens={result.total_tokens}]"
+        f"steps={len(result.steps)} | total_tokens={result.total_tokens}"
     )
+    if verification_decision is not None:
+        footer += f" | verify={verification_decision} | judge_tokens={judge_tokens}"
+    footer += "]"
+    lines.append(footer)
     return "\n".join(lines)
 
 
@@ -530,6 +556,38 @@ def _redact_step(
     }
 
 
+def _serialize_verification(
+    attempts: Sequence[VerificationAttempt],
+    *,
+    verify_enabled: bool,
+    redact_free_text: bool,
+) -> dict[str, Any]:
+    serialized_attempts: list[dict[str, Any]] = []
+    for att in attempts:
+        verdicts_out: list[dict[str, Any]] = []
+        for v in att.result.verdicts:
+            item: dict[str, Any] = {"supported": v.supported}
+            if not redact_free_text:
+                item["reason"] = v.reason
+            verdicts_out.append(item)
+        serialized_attempts.append(
+            {
+                "attempt": att.attempt,
+                "is_retry": att.is_retry,
+                "decision": att.result.decision,
+                "reason": att.result.reason,
+                "tokens_used": att.tokens_used,
+                "verdicts": verdicts_out,
+            }
+        )
+    final_decision = attempts[-1].result.decision if attempts else None
+    return {
+        "enabled": verify_enabled,
+        "decision": final_decision,
+        "attempts": serialized_attempts,
+    }
+
+
 def build_trace_record(
     question: str,
     result: AgentResult,
@@ -539,6 +597,9 @@ def build_trace_record(
     toolkit: LabelToolkit | None = None,
     known_drugs: Iterable[str] | None = None,
     known_sections: Iterable[str] | None = None,
+    verification_attempts: Sequence[VerificationAttempt] = (),
+    judge_tokens: int = 0,
+    verify_enabled: bool = True,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> dict[str, Any]:
@@ -587,6 +648,12 @@ def build_trace_record(
         "stop_reason": result.stop_reason,
         "cited_ids": list(result.cited_ids),
         "tokens": result.total_tokens,
+        "judge_tokens": judge_tokens,
+        "verification": _serialize_verification(
+            verification_attempts,
+            verify_enabled=verify_enabled,
+            redact_free_text=redact_free_text,
+        ),
         "model": model,
         "time": ts,
     }
@@ -605,6 +672,9 @@ def save_agent_trace(
     toolkit: LabelToolkit | None = None,
     known_drugs: Iterable[str] | None = None,
     known_sections: Iterable[str] | None = None,
+    verification_attempts: Sequence[VerificationAttempt] = (),
+    judge_tokens: int = 0,
+    verify_enabled: bool = True,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> Path:
@@ -619,6 +689,9 @@ def save_agent_trace(
         toolkit=toolkit,
         known_drugs=known_drugs,
         known_sections=known_sections,
+        verification_attempts=verification_attempts,
+        judge_tokens=judge_tokens,
+        verify_enabled=verify_enabled,
         timestamp=ts,
         duration_seconds=duration_seconds,
     )
@@ -659,6 +732,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print retrieved passage text under Sources.",
     )
+    parser.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Skip claim verification via the verifier judge.",
+    )
     args = parser.parse_args(argv)
 
     question = (args.question_flag or args.question_pos or "").strip()
@@ -673,15 +751,42 @@ def main(argv: list[str] | None = None) -> int:
     toolkit = LabelToolkit.from_config(tools_cfg_path)
     tools = build_agent_tools(config_path=tools_cfg_path, toolkit=toolkit)
 
+    verify_enabled = not args.no_verify
+    hook = None
+    if verify_enabled:
+        verify_cfg = load_verify_config(Path(agent_cfg.verify_config_path))
+        hook = build_verified_check_hook(
+            question=question,
+            verify_config=verify_cfg,
+            llm_client=llm_client,
+            lookup_passage=make_toolkit_passage_lookup(toolkit),
+            format_checker=check_answer,
+        )
+
     started = time.perf_counter()
-    result = run_agent(
+    raw_result = run_agent(
         question,
         choose_action=make_choose_action(agent_cfg, llm_client),
         tools=tools,
         limits=agent_cfg.limits,
-        check_answer=check_answer,
+        check_answer=hook if hook is not None else check_answer,
     )
     elapsed = time.perf_counter() - started
+
+    if hook is not None:
+        result, removed_count = apply_verification(raw_result, hook.final_result)
+        attempts = hook.attempts
+        judge_tokens = hook.judge_tokens
+        verification_decision = (
+            hook.final_result.decision if hook.final_result else None
+        )
+    else:
+        result = raw_result
+        removed_count = 0
+        attempts = []
+        judge_tokens = 0
+        verification_decision = None
+
     trace_path = save_agent_trace(
         question,
         result,
@@ -689,6 +794,9 @@ def main(argv: list[str] | None = None) -> int:
         model=llm_cfg.model,
         trace_store_text=agent_cfg.trace_store_text,
         toolkit=toolkit,
+        verification_attempts=attempts,
+        judge_tokens=judge_tokens,
+        verify_enabled=verify_enabled,
         duration_seconds=elapsed,
     )
     print(
@@ -698,6 +806,9 @@ def main(argv: list[str] | None = None) -> int:
             config=agent_cfg,
             toolkit=toolkit,
             show_passages=args.show_passages,
+            removed_claims_count=removed_count,
+            judge_tokens=judge_tokens,
+            verification_decision=verification_decision,
         )
     )
     print(f"[trace={trace_path}]")

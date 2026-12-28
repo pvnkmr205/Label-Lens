@@ -24,7 +24,7 @@ ask:
 	uv run python -m labellens.serve.ask --config configs/ask.yaml $(if $(PASSAGES),--show-passages,) --question "$(Q)"
 
 agent:
-	uv run python -m labellens.serve.agent --config configs/agent.yaml $(if $(PASSAGES),--show-passages,) --question "$(Q)"
+	uv run python -m labellens.serve.agent --config configs/agent.yaml $(if $(PASSAGES),--show-passages,) $(if $(NO_VERIFY),--no-verify,) --question "$(Q)"
 
 eval-retrieval:
 	uv run python -m labellens.eval.retrieval_eval --config configs/dev_questions.yaml
