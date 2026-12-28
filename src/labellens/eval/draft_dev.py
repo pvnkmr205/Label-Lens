@@ -679,6 +679,243 @@ def draft_dev_questions(
     return drafted, chunks_by_id
 
 
+def _parse_qnum(qid: str) -> int:
+    match = re.search(r"(\d+)$", qid)
+    return int(match.group(1)) if match else 0
+
+
+def _prefer_uncovered_chunks(
+    all_chunks: Sequence[ChunkRecord],
+    covered_drugs: set[str],
+    min_needed_drugs: int,
+) -> list[ChunkRecord]:
+    """Return chunks from uncovered drugs when enough distinct uncovered drugs exist."""
+    uncovered = [c for c in all_chunks if c.drug not in covered_drugs]
+    if len({c.drug for c in uncovered}) >= min_needed_drugs:
+        return uncovered
+    return list(all_chunks)
+
+
+def extend_dev_questions(
+    config: DevQuestionsConfig,
+    existing_questions: Sequence[DevQuestion],
+    *,
+    chunks: Sequence[ChunkRecord] | None = None,
+    llm_client: LLMClient | None = None,
+) -> tuple[list[DevQuestion], dict[str, ChunkRecord]]:
+    """Keep existing_questions unchanged and draft new unreviewed rows up to config.counts."""
+    if chunks is None:
+        index_cfg = load_index_config(Path(config.index_config_path))
+        loaded_chunks, _ = load_validated_index_chunks(index_cfg)
+        all_chunks = list(loaded_chunks)
+    else:
+        all_chunks = list(chunks)
+
+    if not all_chunks:
+        raise ValueError("Cannot extend dev questions from empty chunks")
+
+    chunks_by_id = {c.chunk_id: c for c in all_chunks}
+    existing_counts = Counter(q.type for q in existing_questions)
+    delta_counts: dict[QuestionType, int] = {}
+    for qtype in _TYPE_ORDER:
+        delta = config.counts[qtype] - existing_counts.get(qtype, 0)
+        if delta < 0:
+            raise ValueError(
+                f"Existing {qtype} count ({existing_counts[qtype]}) exceeds target ({config.counts[qtype]})"
+            )
+        delta_counts[qtype] = delta
+
+    client = (
+        llm_client
+        if llm_client is not None
+        else LLMClient(load_llm_config(Path(config.llm_config_path)))
+    )
+    rng = random.Random(config.random_seed + len(existing_questions))
+
+    used_chunk_ids: set[str] = {
+        cid for q in existing_questions for cid in q.gold_chunk_ids
+    }
+    covered_drugs: set[str] = {
+        chunks_by_id[cid].drug for cid in used_chunk_ids if cid in chunks_by_id
+    }
+    seq_num = max((_parse_qnum(q.id) for q in existing_questions), default=0) + 1
+
+    def _next_id() -> str:
+        nonlocal seq_num
+        qid = f"dev-{seq_num:03d}"
+        seq_num += 1
+        return qid
+
+    new_questions: list[DevQuestion] = []
+
+    # 1. Single-fact from uncovered drugs when available
+    sf_n = delta_counts["single_fact"]
+    if sf_n > 0:
+        sf_pool = _prefer_uncovered_chunks(all_chunks, covered_drugs, sf_n)
+        single_chunks = sample_single_fact_chunks(
+            sf_pool,
+            sf_n,
+            rng=rng,
+            preferred_sections=config.preferred_sections,
+            min_chars=config.min_passage_chars,
+            exclude_ids=used_chunk_ids,
+        )
+        for c in single_chunks:
+            used_chunk_ids.add(c.chunk_id)
+            covered_drugs.add(c.drug)
+        for batch in _batched(single_chunks, config.batch_size):
+            slots = list(range(1, len(batch) + 1))
+            items_text = "\n\n".join(
+                f"[Slot {slot}] Drug: {c.drug} | Brand: {c.brand} | Section: {c.section}\n"
+                f"{c.text}"
+                for slot, c in zip(slots, batch, strict=True)
+            )
+            prompt = config.single_fact_prompt.format(
+                count=len(batch), items=items_text
+            )
+            mapped = _match_slots(_chat_json_batch(client, config, prompt), slots)
+            for slot, c in zip(slots, batch, strict=True):
+                q_text, ref_ans = mapped[slot]
+                new_questions.append(
+                    DevQuestion(
+                        id=_next_id(),
+                        type="single_fact",
+                        question=q_text,
+                        expected_behaviour=config.expected_behaviours["single_fact"],
+                        reference_answer=ref_ans,
+                        gold_chunk_ids=[c.chunk_id],
+                        reviewed=False,
+                    )
+                )
+
+    # 2. Multi-section from remaining uncovered drugs when available
+    ms_n = delta_counts["multi_section"]
+    if ms_n > 0:
+        ms_pool = _prefer_uncovered_chunks(all_chunks, covered_drugs, ms_n)
+        multi_pairs = sample_multi_section_pairs(
+            ms_pool,
+            ms_n,
+            rng=rng,
+            preferred_sections=config.preferred_sections,
+            min_chars=config.min_passage_chars,
+            exclude_ids=used_chunk_ids,
+        )
+        for c_a, c_b in multi_pairs:
+            used_chunk_ids.add(c_a.chunk_id)
+            used_chunk_ids.add(c_b.chunk_id)
+            covered_drugs.add(c_a.drug)
+        for batch in _batched(multi_pairs, config.batch_size):
+            slots = list(range(1, len(batch) + 1))
+            items_text = "\n\n".join(
+                f"[Slot {slot}] Drug: {c_a.drug} | Brand: {c_a.brand}\n"
+                f"Passage A ({c_a.section}): {c_a.text}\n"
+                f"Passage B ({c_b.section}): {c_b.text}"
+                for slot, (c_a, c_b) in zip(slots, batch, strict=True)
+            )
+            prompt = config.multi_section_prompt.format(
+                count=len(batch), items=items_text
+            )
+            mapped = _match_slots(_chat_json_batch(client, config, prompt), slots)
+            for slot, (c_a, c_b) in zip(slots, batch, strict=True):
+                q_text, ref_ans = mapped[slot]
+                new_questions.append(
+                    DevQuestion(
+                        id=_next_id(),
+                        type="multi_section",
+                        question=q_text,
+                        expected_behaviour=config.expected_behaviours["multi_section"],
+                        reference_answer=ref_ans,
+                        gold_chunk_ids=[c_a.chunk_id, c_b.chunk_id],
+                        reviewed=False,
+                    )
+                )
+
+    # 3. Two-drug comparison prioritizing remaining uncovered drugs
+    comp_n = delta_counts["two_drug_comparison"]
+    if comp_n > 0:
+        comp_pool = _prefer_uncovered_chunks(all_chunks, covered_drugs, 2)
+        comp_pairs = sample_two_drug_pairs(
+            comp_pool,
+            comp_n,
+            rng=rng,
+            preferred_sections=config.preferred_sections,
+            min_chars=config.min_passage_chars,
+            exclude_ids=used_chunk_ids,
+        )
+        for c_a, c_b in comp_pairs:
+            used_chunk_ids.add(c_a.chunk_id)
+            used_chunk_ids.add(c_b.chunk_id)
+        for batch in _batched(comp_pairs, config.batch_size):
+            slots = list(range(1, len(batch) + 1))
+            items_text = "\n\n".join(
+                f"[Slot {slot}]\n"
+                f"Passage A — Drug: {c_a.drug} | Brand: {c_a.brand} | Section: {c_a.section}: {c_a.text}\n"
+                f"Passage B — Drug: {c_b.drug} | Brand: {c_b.brand} | Section: {c_b.section}: {c_b.text}"
+                for slot, (c_a, c_b) in zip(slots, batch, strict=True)
+            )
+            prompt = config.two_drug_comparison_prompt.format(
+                count=len(batch), items=items_text
+            )
+            mapped = _match_slots(_chat_json_batch(client, config, prompt), slots)
+            for slot, (c_a, c_b) in zip(slots, batch, strict=True):
+                q_text, ref_ans = mapped[slot]
+                new_questions.append(
+                    DevQuestion(
+                        id=_next_id(),
+                        type="two_drug_comparison",
+                        question=q_text,
+                        expected_behaviour=config.expected_behaviours[
+                            "two_drug_comparison"
+                        ],
+                        reference_answer=ref_ans,
+                        gold_chunk_ids=[c_a.chunk_id, c_b.chunk_id],
+                        reviewed=False,
+                    )
+                )
+
+    # 4–6. Unanswerable, personal advice, and unclear/missing drug (avoiding existing topics)
+    corpus_summary = _format_corpus_drugs_summary(all_chunks)
+    no_gold_specs: list[tuple[QuestionType, str]] = [
+        ("unanswerable", config.unanswerable_prompt),
+        ("personal_advice", config.personal_advice_prompt),
+        ("unclear_or_missing_drug", config.unclear_or_missing_drug_prompt),
+    ]
+    for qtype, template in no_gold_specs:
+        target_n = delta_counts[qtype]
+        if target_n == 0:
+            continue
+        existing_same_type = [q.question for q in existing_questions if q.type == qtype]
+        avoid_block = ""
+        if existing_same_type:
+            avoid_lines = "\n".join(f"- {q}" for q in existing_same_type)
+            avoid_block = (
+                "\n\nExisting questions already in the set — do NOT repeat their drugs or topics; "
+                "pick distinct drugs and fresh scenarios:\n" + avoid_lines
+            )
+        slots = list(range(1, target_n + 1))
+        prompt = (
+            template.format(count=target_n, corpus_drugs=corpus_summary) + avoid_block
+        )
+        mapped = _match_slots(_chat_json_batch(client, config, prompt), slots)
+        for slot in slots:
+            q_text, ref_ans = mapped[slot]
+            new_questions.append(
+                DevQuestion(
+                    id=_next_id(),
+                    type=qtype,
+                    question=q_text,
+                    expected_behaviour=config.expected_behaviours[qtype],
+                    reference_answer=ref_ans,
+                    gold_chunk_ids=[],
+                    reviewed=False,
+                )
+            )
+
+    combined = list(existing_questions) + new_questions
+    validate_mixed_dev_questions(combined, chunks_by_id, config)
+    return combined, chunks_by_id
+
+
 def validate_dev_questions(
     questions: Sequence[DevQuestion],
     chunks_by_id: Mapping[str, ChunkRecord],
@@ -686,6 +923,7 @@ def validate_dev_questions(
     *,
     require_reviewed: bool = False,
     require_exact_counts: bool = True,
+    allow_mixed_review: bool = False,
 ) -> None:
     """Validate IDs, gold chunk IDs, type invariants, and review metadata."""
     seen_ids: set[str] = set()
@@ -703,7 +941,13 @@ def validate_dev_questions(
             raise ValueError(
                 f"Unexpected expected_behaviour {q.expected_behaviour!r} for {q.id}"
             )
-        if require_reviewed:
+        if allow_mixed_review:
+            if q.reviewed:
+                if not q.reviewed_by or not q.reviewed_by.strip():
+                    raise ValueError(f"Reviewed question {q.id} must set reviewed_by")
+            elif q.reviewed_by is not None and q.reviewed_by.strip():
+                raise ValueError(f"Unreviewed question {q.id} must not set reviewed_by")
+        elif require_reviewed:
             if q.reviewed is not True:
                 raise ValueError(f"Reviewed question {q.id} must have reviewed=True")
             if not q.reviewed_by or not q.reviewed_by.strip():
@@ -770,6 +1014,24 @@ def validate_reviewed_dev_questions(
     )
 
 
+def validate_mixed_dev_questions(
+    questions: Sequence[DevQuestion],
+    chunks_by_id: Mapping[str, ChunkRecord],
+    config: DevQuestionsConfig,
+    *,
+    require_exact_counts: bool = True,
+) -> None:
+    """Validate a combined dev question set containing both reviewed and unreviewed rows."""
+    validate_dev_questions(
+        questions,
+        chunks_by_id,
+        config,
+        require_reviewed=False,
+        require_exact_counts=require_exact_counts,
+        allow_mixed_review=True,
+    )
+
+
 def format_review_markdown(
     questions: Sequence[DevQuestion],
     chunks_by_id: Mapping[str, ChunkRecord],
@@ -777,9 +1039,13 @@ def format_review_markdown(
     """Format a human-readable review document pairing each question with its gold passages."""
     counts = Counter(q.type for q in questions)
     reviewed_count = sum(1 for q in questions if q.reviewed)
+    unreviewed_count = len(questions) - reviewed_count
     reviewers = sorted({q.reviewed_by for q in questions if q.reviewed_by})
     if reviewed_count == 0:
         status_note = "all `reviewed=false`"
+    elif unreviewed_count > 0:
+        rev_str = f"; reviewed_by: {', '.join(reviewers)}" if reviewers else ""
+        status_note = f"{reviewed_count}/{len(questions)} reviewed ({unreviewed_count} unreviewed{rev_str})"
     elif reviewers:
         status_note = f"{reviewed_count} reviewed; reviewed_by: {', '.join(reviewers)}"
     else:
@@ -852,9 +1118,18 @@ def save_dev_questions(
     return jsonl_path, review_path
 
 
+def load_dev_questions_jsonl(path: Path) -> list[DevQuestion]:
+    """Read DevQuestion records from a JSONL file."""
+    return [
+        DevQuestion.model_validate_json(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Draft candidate development questions from indexed chunks."
+        description="Draft, extend, or validate development questions from indexed chunks."
     )
     parser.add_argument(
         "--config",
@@ -862,14 +1137,46 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("configs/dev_questions.yaml"),
         help="Path to dev questions YAML configuration file.",
     )
+    parser.add_argument(
+        "--extend",
+        action="store_true",
+        help="Keep existing output_jsonl_path rows unchanged and draft remaining counts.",
+    )
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Validate existing output_jsonl_path against indexed chunks and regenerate review markdown.",
+    )
     args = parser.parse_args(argv)
 
     config = load_dev_questions_config(args.config)
-    questions, chunks_by_id = draft_dev_questions(config)
+    jsonl_path = Path(config.output_jsonl_path)
+
+    if args.validate_only:
+        index_cfg = load_index_config(Path(config.index_config_path))
+        loaded_chunks, _ = load_validated_index_chunks(index_cfg)
+        chunks_by_id = {c.chunk_id: c for c in loaded_chunks}
+        questions = load_dev_questions_jsonl(jsonl_path)
+        validate_mixed_dev_questions(questions, chunks_by_id, config)
+        review_path = Path(config.output_review_path)
+        review_path.parent.mkdir(parents=True, exist_ok=True)
+        review_path.write_text(
+            format_review_markdown(questions, chunks_by_id), encoding="utf-8"
+        )
+        print(f"Validated {len(questions)} dev questions in {jsonl_path}")
+        print(f"Updated review file at {review_path}")
+        return 0
+
+    if args.extend:
+        existing = load_dev_questions_jsonl(jsonl_path) if jsonl_path.is_file() else []
+        questions, chunks_by_id = extend_dev_questions(config, existing)
+    else:
+        questions, chunks_by_id = draft_dev_questions(config)
+
     jsonl_path, review_path = save_dev_questions(questions, chunks_by_id, config)
 
     counts = Counter(q.type for q in questions)
-    print(f"Wrote {len(questions)} candidate dev questions to {jsonl_path}")
+    print(f"Wrote {len(questions)} dev questions to {jsonl_path}")
     print(f"Wrote review file to {review_path}")
     for qtype in _TYPE_ORDER:
         print(f"  {qtype}: {counts.get(qtype, 0)}")

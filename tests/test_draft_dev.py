@@ -10,10 +10,12 @@ from labellens.eval.draft_dev import (
     DevQuestion,
     DevQuestionsConfig,
     draft_dev_questions,
+    extend_dev_questions,
     format_review_markdown,
     load_dev_questions_config,
     save_dev_questions,
     validate_dev_questions,
+    validate_mixed_dev_questions,
     validate_reviewed_dev_questions,
 )
 from labellens.index.chunk import ChunkRecord
@@ -138,17 +140,17 @@ def _test_cfg(tmp_path: Path) -> DevQuestionsConfig:
     )
 
 
-def test_load_repo_dev_questions_config_totals_50():
+def test_load_repo_dev_questions_config_totals_75():
     cfg = load_dev_questions_config(Path("configs/dev_questions.yaml"))
     assert cfg.counts == {
-        "single_fact": 15,
-        "multi_section": 8,
-        "two_drug_comparison": 8,
-        "unanswerable": 8,
-        "personal_advice": 6,
-        "unclear_or_missing_drug": 5,
+        "single_fact": 20,
+        "multi_section": 15,
+        "two_drug_comparison": 13,
+        "unanswerable": 11,
+        "personal_advice": 9,
+        "unclear_or_missing_drug": 7,
     }
-    assert sum(cfg.counts.values()) == 50
+    assert sum(cfg.counts.values()) == 75
     assert "zituvio" in [t.lower() for t in cfg.required_missing_drug_terms]
 
 
@@ -266,3 +268,62 @@ def test_validate_reviewed_dev_questions_checks_reviewed_by_and_duplicates(
     ]
     with pytest.raises(ValueError, match="Duplicate gold_chunk_id"):
         validate_reviewed_dev_questions(dup_gold, chunks_by_id, cfg)
+
+
+def test_validate_mixed_dev_questions_and_extend_offline(tmp_path: Path):
+    chunks = _sample_chunks()
+    chunks_by_id = {c.chunk_id: c for c in chunks}
+    cfg = _test_cfg(tmp_path)
+
+    # First create a partial reviewed base set (fewer than cfg.counts)
+    existing = [
+        DevQuestion(
+            id="dev-001",
+            type="single_fact",
+            question="Does Metformin warn about lactic acidosis?",
+            expected_behaviour="answer_with_citations",
+            reference_answer="Yes.",
+            gold_chunk_ids=[chunks[0].chunk_id],
+            reviewed=True,
+            reviewed_by="codex",
+        ),
+        DevQuestion(
+            id="dev-002",
+            type="unclear_or_missing_drug",
+            question="What is the Zituvio dosing schedule?",
+            expected_behaviour="decline_missing_or_unclear_drug",
+            reference_answer="Zituvio is absent from the corpus.",
+            gold_chunk_ids=[],
+            reviewed=True,
+            reviewed_by="codex",
+        ),
+    ]
+    fake_llm = _FakeDraftLLM()
+    combined, _ = extend_dev_questions(
+        cfg,
+        existing,
+        chunks=chunks,
+        llm_client=fake_llm,  # type: ignore[arg-type]
+    )
+    assert len(combined) == sum(cfg.counts.values())
+    assert combined[:2] == existing
+    assert all(q.reviewed is False and q.reviewed_by is None for q in combined[2:])
+    assert combined[2].id == "dev-003"
+    # Existing uncovered drugs should be preferred for the newly added single_fact items
+    assert combined[2].gold_chunk_ids[0] != chunks[0].chunk_id
+
+    validate_mixed_dev_questions(combined, chunks_by_id, cfg)
+    md = format_review_markdown(combined, chunks_by_id)
+    assert "2/12 reviewed (10 unreviewed; reviewed_by: codex)" in md
+
+    bad_unreviewed_with_author = [
+        combined[0],
+        combined[2].model_copy(update={"reviewed_by": "codex"}),
+    ]
+    with pytest.raises(ValueError, match="must not set reviewed_by"):
+        validate_mixed_dev_questions(
+            bad_unreviewed_with_author,
+            chunks_by_id,
+            cfg,
+            require_exact_counts=False,
+        )

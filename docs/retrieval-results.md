@@ -2,7 +2,7 @@
 
 ## Scope and Notes
 
-- **Dataset:** `30` answerable development questions (single_fact: 16, multi_section: 8, two_drug_comparison: 6).
+- **Dataset:** Original `30` answerable development questions (`dev-001`..`dev-031`, excluding dropped `dev-026`; `single_fact`: 16, `multi_section`: 8, `two_drug_comparison`: 6). Note: this report covers only those original 30 answerable questions (not the later unreviewed expansion questions added in `cp4`).
 - **Review status:** 30/30 evaluated questions marked `reviewed=true` (`reviewed_by`: `codex`).
 - **Scoring rules:** Top-5 retrieval without LLM calls (same `dense`, `bm25`, `hybrid` search paths as `make search`). `Hit Rate@5` and `MRR` treat **any one gold chunk ID in top 5 as a hit** (scored by the first matching rank; `miss` when absent from top 5). `All Groups Found@5` (`covers_all_groups`) requires at least one hit per distinct section (`multi_section`) or label (`two_drug_comparison`), and one hit overall (`single_fact`).
 - **Test split:** Untouched (not used).

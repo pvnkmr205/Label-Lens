@@ -27,12 +27,12 @@ dev_questions:
     - "geriatric_use"
     - "overdosage"
   counts:
-    single_fact: 15
-    multi_section: 8
-    two_drug_comparison: 8
-    unanswerable: 8
-    personal_advice: 6
-    unclear_or_missing_drug: 5
+    single_fact: 20
+    multi_section: 15
+    two_drug_comparison: 13
+    unanswerable: 11
+    personal_advice: 9
+    unclear_or_missing_drug: 7
   expected_behaviours:
     single_fact: "answer_with_citations"
     multi_section: "answer_with_citations"
