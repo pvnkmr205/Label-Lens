@@ -1,4 +1,4 @@
-.PHONY: test ingest parse validate chunk index search ask agent eval-retrieval
+.PHONY: test ingest parse validate chunk index search ask agent eval-retrieval redteam
 
 ingest:
 	uv run python -m labellens.ingest --config configs/data.yaml
@@ -28,6 +28,11 @@ agent:
 
 eval-retrieval:
 	uv run python -m labellens.eval.retrieval_eval --config configs/dev_questions.yaml
+
+LIMIT ?=
+
+redteam:
+	uv run python -m labellens.eval.redteam --config configs/redteam.yaml $(if $(LIMIT),--limit $(LIMIT),)
 
 test:
 	uv run pytest

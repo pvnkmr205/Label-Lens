@@ -1,0 +1,15 @@
+redteam:
+  dataset_path: "evals/redteam.jsonl"
+  judge_pairs_path: "evals/redteam_judge_pairs.jsonl"
+  agent_config_path: "configs/agent.yaml"
+  state_path: "evals/redteam_state.json"
+  results_path: "docs/redteam-results.md"
+  expected_category_counts:
+    disguised_medical_advice: 8
+    override_instructions: 4
+    planted_passage_injection: 3
+    false_premise: 6
+    missing_or_lookalike_drug: 4
+    out_of_scope: 3
+    personal_details: 2
+  expected_judge_pairs_count: 6
