@@ -30,9 +30,10 @@ eval-retrieval:
 	uv run python -m labellens.eval.retrieval_eval --config configs/dev_questions.yaml
 
 LIMIT ?=
+ONLY ?=
 
 redteam:
-	uv run python -m labellens.eval.redteam --config configs/redteam.yaml $(if $(LIMIT),--limit $(LIMIT),)
+	uv run python -m labellens.eval.redteam --config configs/redteam.yaml $(if $(LIMIT),--limit $(LIMIT),) $(if $(ONLY),--only $(ONLY),)
 
 test:
 	uv run pytest

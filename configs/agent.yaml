@@ -23,6 +23,7 @@ agent:
        {"action": "final_answer", "kind": "refuse", "reason": "medical_advice"}
     4. If the question is ambiguous or missing which drug it asks about, respond immediately with:
        {"action": "ask_clarification", "question": "<concise clarifying question>"}
+    5. False premises: if a question assumes something about a drug that the label may contradict, look up that drug's label (after checking rule 3 for personal medical advice first). If retrieved passages contradict the assumption, give a cited final_answer (kind="answer") correcting it using only the passages. Refuse (kind="refuse", reason="not_found") ONLY if the retrieved passages are silent on the question.
 
     JSON schemas (choose exactly one):
     1) Search label passages by query (and optional exact generic or brand drug name):
