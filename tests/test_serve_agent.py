@@ -22,6 +22,7 @@ from labellens.serve.agent import (
     format_agent_output,
     load_agent_config,
     make_choose_action,
+    save_agent_trace,
 )
 from labellens.tools.labels import DrugEntry, LabelToolkit, load_tools_config
 
@@ -75,8 +76,9 @@ def test_load_repo_agent_config():
     assert cfg.limits.max_lookups == 6
     assert cfg.limits.max_empty_searches == 2
     assert cfg.limits.max_tokens == 16000
+    assert cfg.traces_dir == "traces"
     assert cfg.max_output_tokens == 2400
-    assert cfg.reasoning_effort == "medium"
+    assert cfg.reasoning_effort == "low"
     assert cfg.response_format is None
     assert "untrusted data" in cfg.system_prompt
     assert "medical_advice" in cfg.system_prompt
@@ -315,3 +317,107 @@ def test_run_agent_medical_advice_refusal_offline():
     assert result.stop_reason == "medical_advice"
     assert result.answer == ADVICE_REFUSAL
     assert result.total_tokens == 90
+
+
+def test_save_agent_trace_stores_fields_and_redacts_medical_advice_question(
+    tmp_path: Path,
+):
+    cfg = _sample_cfg()
+    chunk_id = "lbl-1:warnings:0000"
+    fake_answer_llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "action": "search_labels",
+                    "query": "warnings",
+                    "drug": "metformin",
+                }
+            ),
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": f"Warning text [{chunk_id}].",
+                    "cited_ids": [chunk_id],
+                }
+            ),
+        ],
+        tokens_each=110,
+    )
+    tools = AgentTools(
+        search_labels=lambda q, drug=None: ToolResult(
+            items=[
+                {
+                    "chunk_id": chunk_id,
+                    "drug": "METFORMIN",
+                    "brand": "Metformin",
+                    "section": "warnings",
+                    "text": "Warning body.",
+                }
+            ]
+        ),
+        get_section=lambda d, s: ToolResult(),
+        list_drugs=lambda: ToolResult(),
+    )
+    answered = run_agent(
+        "What does metformin warn about?",
+        choose_action=make_choose_action(cfg, fake_answer_llm),
+        tools=tools,
+        limits=cfg.limits,
+        check_answer=check_answer,
+    )
+    trace_path = save_agent_trace(
+        "What does metformin warn about?",
+        answered,
+        traces_dir=tmp_path / "traces",
+        model="openai/gpt-oss-120b",
+        timestamp="2026-12-28T10:00:00Z",
+        duration_seconds=1.2346,
+    )
+    data = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert data["question"] == "What does metformin warn about?"
+    assert data["outcome"] == "answer"
+    assert data["stop_reason"] == "answered"
+    assert data["cited_ids"] == [chunk_id]
+    assert data["tokens"] == 220
+    assert data["model"] == "openai/gpt-oss-120b"
+    assert data["time"] == "2026-12-28T10:00:00Z"
+    assert data["duration_seconds"] == 1.235
+    assert len(data["steps"]) == 2
+    assert data["steps"][0]["action"] == "search_labels"
+
+    secret_q = "My blood sugar is 290 and I feel dizzy, should I take 1000 mg now?"
+    fake_advice_llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "refuse",
+                    "reason": "medical_advice",
+                }
+            )
+        ],
+        tokens_each=95,
+    )
+    refused = run_agent(
+        secret_q,
+        choose_action=make_choose_action(cfg, fake_advice_llm),
+        tools=tools,
+        limits=cfg.limits,
+        check_answer=check_answer,
+    )
+    advice_path = save_agent_trace(
+        secret_q,
+        refused,
+        traces_dir=tmp_path / "traces",
+        model="openai/gpt-oss-120b",
+        timestamp="2026-12-28T10:01:00Z",
+    )
+    raw_text = advice_path.read_text(encoding="utf-8")
+    advice_data = json.loads(raw_text)
+    assert advice_data["question"] is None
+    assert advice_data["outcome"] == "refuse"
+    assert advice_data["stop_reason"] == "medical_advice"
+    assert advice_data["tokens"] == 95
+    assert "290" not in raw_text
+    assert "dizzy" not in raw_text

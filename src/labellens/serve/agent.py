@@ -4,8 +4,11 @@ import argparse
 import json
 import re
 import sys
+import time
+import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
@@ -36,6 +39,7 @@ class AgentServeConfig:
     limits: AgentLimits
     llm_config_path: str
     tools_config_path: str
+    traces_dir: str
     max_output_tokens: int
     temperature: float
     reasoning_effort: str
@@ -96,6 +100,7 @@ def load_agent_config(
         limits=limits,
         llm_config_path=_require_str(cfg, "llm_config_path", "agent"),
         tools_config_path=_require_str(cfg, "tools_config_path", "agent"),
+        traces_dir=_require_str(cfg, "traces_dir", "agent"),
         max_output_tokens=_require_positive_int(cfg, "max_output_tokens", "agent"),
         temperature=_require_float(cfg, "temperature", "agent"),
         reasoning_effort=_require_str(cfg, "reasoning_effort", "agent"),
@@ -409,6 +414,63 @@ def format_agent_output(
     return "\n".join(lines)
 
 
+def build_trace_record(
+    question: str,
+    result: AgentResult,
+    *,
+    model: str,
+    timestamp: str | None = None,
+    duration_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Build a JSON-serializable trace record, omitting question text on medical_advice refusals."""
+    ts = timestamp or datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    stored_question: str | None = (
+        None if result.stop_reason == "medical_advice" else question.strip()
+    )
+    payload: dict[str, Any] = {
+        "question": stored_question,
+        "steps": [asdict(step) for step in result.steps],
+        "outcome": result.outcome,
+        "stop_reason": result.stop_reason,
+        "cited_ids": list(result.cited_ids),
+        "tokens": result.total_tokens,
+        "model": model,
+        "time": ts,
+    }
+    if duration_seconds is not None:
+        payload["duration_seconds"] = round(duration_seconds, 3)
+    return payload
+
+
+def save_agent_trace(
+    question: str,
+    result: AgentResult,
+    *,
+    traces_dir: Path,
+    model: str,
+    timestamp: str | None = None,
+    duration_seconds: float | None = None,
+) -> Path:
+    """Write one agent run trace as JSON inside traces_dir."""
+    now = datetime.now(UTC)
+    ts = timestamp or now.isoformat().replace("+00:00", "Z")
+    record = build_trace_record(
+        question,
+        result,
+        model=model,
+        timestamp=ts,
+        duration_seconds=duration_seconds,
+    )
+    traces_dir.mkdir(parents=True, exist_ok=True)
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    path = traces_dir / f"{stamp}_{uuid.uuid4().hex[:8]}.json"
+    path.write_text(
+        json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run the LabelLens tool-using agent on a question."
@@ -450,12 +512,21 @@ def main(argv: list[str] | None = None) -> int:
     toolkit = LabelToolkit.from_config(tools_cfg_path)
     tools = build_agent_tools(config_path=tools_cfg_path, toolkit=toolkit)
 
+    started = time.perf_counter()
     result = run_agent(
         question,
         choose_action=make_choose_action(agent_cfg, llm_client),
         tools=tools,
         limits=agent_cfg.limits,
         check_answer=check_answer,
+    )
+    elapsed = time.perf_counter() - started
+    trace_path = save_agent_trace(
+        question,
+        result,
+        traces_dir=Path(agent_cfg.traces_dir),
+        model=llm_cfg.model,
+        duration_seconds=elapsed,
     )
     print(
         format_agent_output(
@@ -466,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
             show_passages=args.show_passages,
         )
     )
+    print(f"[trace={trace_path}]")
     return 0
 
 
