@@ -11,7 +11,11 @@ from xml.sax.saxutils import escape, quoteattr
 import yaml
 
 from labellens.agent.loop import ERROR, REFUSAL, AgentResult
-from labellens.serve.ask import ChatClientProtocol, split_answer_segments
+from labellens.serve.ask import (
+    ChatClientProtocol,
+    filter_answer_by_claims,
+    split_answer_segments,
+)
 from labellens.tools.labels import LabelToolkit
 from labellens.verify.verifier import (
     CitedPassage,
@@ -393,22 +397,46 @@ def apply_verification(
         )
 
     if verification.decision == "accept":
-        kept_text = "\n".join(verification.kept_sentences)
+        removed_count = (
+            sum(1 for v in verification.verdicts if not v.supported)
+            if verification.verdicts
+            else 0
+        )
+        if removed_count == 0 and verification.verdicts:
+            return result, 0
+
         cited_set = set(result.cited_ids)
+
+        def _has_cited_id(segment: str) -> bool:
+            return bool(_extract_segment_cited_ids(segment, cited_set))
+
+        filtered_answer = (
+            filter_answer_by_claims(
+                result.answer.strip(),
+                [v.supported for v in verification.verdicts],
+                trailing_citation_re=_BRACKET_TRAILING_CITE_RE,
+                cited_predicate=_has_cited_id,
+            )
+            if verification.verdicts
+            else None
+        )
+        if filtered_answer is None:
+            filtered_answer = "\n".join(verification.kept_sentences) or result.answer
+            removed_count = max(
+                removed_count,
+                len(verification.verdicts) - len(verification.kept_sentences),
+            )
+
         kept_seen: set[str] = set()
         kept_cited: list[str] = []
-        for sentence in verification.kept_sentences:
-            for cid in _extract_segment_cited_ids(sentence, cited_set):
-                if cid not in kept_seen:
-                    kept_seen.add(cid)
-                    kept_cited.append(cid)
-        removed_count = max(
-            0, len(verification.verdicts) - len(verification.kept_sentences)
-        )
+        for cid in _extract_segment_cited_ids(filtered_answer, cited_set):
+            if cid not in kept_seen:
+                kept_seen.add(cid)
+                kept_cited.append(cid)
         return (
             AgentResult(
                 outcome="answer",
-                answer=kept_text or result.answer,
+                answer=filtered_answer,
                 cited_ids=kept_cited,
                 steps=result.steps,
                 total_tokens=result.total_tokens,

@@ -789,3 +789,126 @@ def test_summarize_records_separates_uncached_cached_tokens_and_uncached_seconds
     run_eval(cfg, variants=["A"], ids=["dev-016"], rerun=True, llm_client=fake_llm)
     assert len(calls) == 1
     assert len(load_existing_outputs(dev_out)) == 3
+
+
+def test_eval_timing_excludes_rate_limit_wait_and_records_verifier_seconds(
+    tmp_path: Path,
+):
+    import time as time_mod
+
+    dev_path = tmp_path / "dev_questions.jsonl"
+    test_path = tmp_path / "test_questions.jsonl"
+    dev_out = tmp_path / "eval_dev_outputs.jsonl"
+    test_out = tmp_path / "eval_test_outputs.jsonl"
+    _sample_dev_rows(dev_path)
+    cfg = load_eval_config(
+        _write_test_eval_config(
+            tmp_path,
+            dev_path=dev_path,
+            test_path=test_path,
+            dev_out=dev_out,
+            test_out=test_out,
+        )
+    )
+    chunks, toolkit = _offline_chunks_and_toolkit()
+
+    def timed_responder(
+        idx: int, messages: list[dict[str, Any]], model: str | None
+    ) -> LLMResponse:
+        sys_msg = messages[0]["content"]
+        if model == "openai/gpt-oss-20b":
+            # Simulate 0.08s rate-limit wait + 0.03s actual judge execution
+            time_mod.sleep(0.11)
+            return LLMResponse(
+                content=json.dumps([{"index": 1, "supported": True, "reason": ""}]),
+                model="openai/gpt-oss-20b",
+                provider="groq",
+                prompt_tokens=150,
+                completion_tokens=30,
+                total_tokens=180,
+                latency_seconds=0.03,
+                rate_limit_wait_seconds=0.08,
+                cached=False,
+                cache_key=f"kj-{idx}",
+                finish_reason="stop",
+            )
+        if "Return ONLY one valid JSON object" in sys_msg:
+            user_msg = messages[1]["content"]
+            cid = chunks[0].chunk_id
+            # Simulate 0.06s rate-limit wait on agent step 1 (cached=False on E, cached=True on F)
+            is_cached = "No cached marker" in user_msg  # always False; track via E vs F
+            if cid not in user_msg:
+                time_mod.sleep(0.06)
+                return LLMResponse(
+                    content=json.dumps(
+                        {
+                            "action": "search_labels",
+                            "query": "lactic acidosis",
+                            "drug": "metformin",
+                        }
+                    ),
+                    model="openai/gpt-oss-120b",
+                    provider="groq",
+                    prompt_tokens=200,
+                    completion_tokens=40,
+                    total_tokens=240,
+                    latency_seconds=0.01,
+                    rate_limit_wait_seconds=0.05 if not is_cached else 0.0,
+                    cached=False,
+                    cache_key=f"ka1-{idx}",
+                    finish_reason="stop",
+                )
+            return LLMResponse(
+                content=json.dumps(
+                    {
+                        "action": "final_answer",
+                        "kind": "answer",
+                        "answer": f"Metformin warns about lactic acidosis [{cid}].",
+                        "cited_ids": [cid],
+                    }
+                ),
+                model="openai/gpt-oss-120b",
+                provider="groq",
+                prompt_tokens=220,
+                completion_tokens=40,
+                total_tokens=260,
+                latency_seconds=0.01,
+                rate_limit_wait_seconds=0.0,
+                cached=False,
+                cache_key=f"ka2-{idx}",
+                finish_reason="stop",
+            )
+        raise AssertionError("Unexpected prompt")
+
+    summary = run_eval(
+        cfg,
+        variants=["E", "F"],
+        ids=["dev-001"],
+        llm_client=_RoutingFakeLLM(timed_responder),
+        toolkit=toolkit,
+    )
+    saved = load_existing_outputs(dev_out)
+
+    rec_e = saved[("dev-001", "E")]
+    assert rec_e["rate_limit_wait_seconds"] == pytest.approx(0.05, abs=0.001)
+    assert rec_e["seconds"] < 0.05  # excluded the 0.05s wait!
+
+    rec_f = saved[("dev-001", "F")]
+    # F had 0.05s wait on agent step 1 + 0.08s wait on judge = 0.13s total wait excluded
+    assert rec_f["rate_limit_wait_seconds"] == pytest.approx(0.13, abs=0.001)
+    assert rec_f["verifier_calls"] == 1
+    assert rec_f["verifier_cached_calls"] == 0
+    assert rec_f["verifier_rate_limit_wait_seconds"] == pytest.approx(0.08, abs=0.001)
+    assert 0.02 <= rec_f["verifier_seconds"] < 0.07
+    assert rec_f["verifier_result"]["seconds"] == rec_f["verifier_seconds"]
+    assert (
+        rec_f["verifier_result"]["rate_limit_wait_seconds"]
+        == rec_f["verifier_rate_limit_wait_seconds"]
+    )
+    assert rec_f["seconds"] < 0.09
+
+    rendered = format_run_summary(summary)
+    assert "wait=0.05s" in rendered
+    assert "wait=0.13s" in rendered
+    assert "verifier_seconds=" in rendered
+    assert "(1/1 uncached)" in rendered

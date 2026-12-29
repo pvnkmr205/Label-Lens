@@ -1300,3 +1300,89 @@ def test_agent_and_verifier_allow_cited_list_colon_intro_and_reject_uncited_fact
         f"- Glycemic control [{c2}]."
     )
     assert check_answer(bad_fact, [c2]) is not None
+
+
+def test_apply_verification_preserves_formatting_and_drops_empty_list_intros():
+    from labellens.verify.verifier import ClaimVerdict, VerificationResult
+
+    c1 = "lbl-1:boxed_warning:0000"
+    c2 = "lbl-1:indications_and_usage:0000"
+    c3 = "lbl-1:warnings_and_cautions:0000"
+
+    original_answer = (
+        f"Liraglutide carries an MTC contraindication [{c1}].\n\n"
+        "Approved indications include:\n"
+        f"- Type 2 diabetes glycemic control [{c2}].\n"
+        f"- Weight loss support [{c3}]."
+    )
+    raw = AgentResult(
+        answer=original_answer,
+        outcome="answer",
+        stop_reason="answered",
+        cited_ids=[c1, c2, c3],
+        steps=[],
+        total_tokens=200,
+    )
+
+    # 1. No claim removed: original answer returned completely unchanged
+    vr_all_ok = VerificationResult(
+        decision="accept",
+        kept_sentences=[
+            f"Liraglutide carries an MTC contraindication [{c1}].",
+            f"Type 2 diabetes glycemic control [{c2}].",
+            f"Weight loss support [{c3}].",
+        ],
+        verdicts=[
+            ClaimVerdict(supported=True),
+            ClaimVerdict(supported=True),
+            ClaimVerdict(supported=True),
+        ],
+        reason="all_supported",
+    )
+    unchanged_res, removed0 = apply_verification(raw, vr_all_ok)
+    assert removed0 == 0
+    assert unchanged_res.answer == original_answer
+    assert unchanged_res.cited_ids == [c1, c2, c3]
+
+    # 2. One bullet removed, one bullet remains: keep intro line and remaining bullet formatting
+    vr_drop_one_bullet = VerificationResult(
+        decision="accept",
+        kept_sentences=[
+            f"Liraglutide carries an MTC contraindication [{c1}].",
+            f"Type 2 diabetes glycemic control [{c2}].",
+        ],
+        verdicts=[
+            ClaimVerdict(supported=True),
+            ClaimVerdict(supported=True),
+            ClaimVerdict(supported=False, reason="Weight loss not stated"),
+        ],
+        reason="partial_accept",
+    )
+    res_one_left, removed1 = apply_verification(raw, vr_drop_one_bullet)
+    assert removed1 == 1
+    assert res_one_left.answer == (
+        f"Liraglutide carries an MTC contraindication [{c1}].\n\n"
+        "Approved indications include:\n"
+        f"- Type 2 diabetes glycemic control [{c2}]."
+    )
+    assert res_one_left.cited_ids == [c1, c2]
+
+    # 3. All list items under intro removed: drop intro line too, keep earlier sentence formatting
+    vr_drop_all_bullets = VerificationResult(
+        decision="accept",
+        kept_sentences=[
+            f"Liraglutide carries an MTC contraindication [{c1}].",
+        ],
+        verdicts=[
+            ClaimVerdict(supported=True),
+            ClaimVerdict(supported=False, reason="Unsupported"),
+            ClaimVerdict(supported=False, reason="Unsupported"),
+        ],
+        reason="partial_accept",
+    )
+    res_no_bullets, removed2 = apply_verification(raw, vr_drop_all_bullets)
+    assert removed2 == 2
+    assert (
+        res_no_bullets.answer == f"Liraglutide carries an MTC contraindication [{c1}]."
+    )
+    assert res_no_bullets.cited_ids == [c1]

@@ -1,5 +1,11 @@
 # LabelLens decisions
 
+## 2026-12-29: cp6 dev runs
+- Groq limit confirmed by a 429 error: 100 requests a day on openai/gpt-oss-120b. The test run will take about 3 days.
+- Found on dev: verification strips list intros and bullets even when no claim is removed; latency includes rate-limit waits. Fix both before the test run.
+- One-pass RAG answered a missing drug (Zituvio) from Januvia/Janumet passages. Left as is: a baseline weakness to report, not a bug.
+- Write metrics code (owner) before running the test set.
+
 ## 2026-12-29: cp5 complete
 - 104 questions: 75 dev and 29 test. Test set is AI-drafted and AI-reviewed (Codex), not human-checked; hash frozen in evals/test_freeze.yaml. Do not edit it.
 - BM25 tokenizer now keeps comparison signs; dev results essentially unchanged.

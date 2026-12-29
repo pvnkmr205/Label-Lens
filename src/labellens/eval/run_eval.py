@@ -104,11 +104,14 @@ class EvalConfig:
 @dataclass(frozen=True)
 class RecordedModelCall:
     model: str
+    role: str
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
     cached: bool
     latency_seconds: float
+    rate_limit_wait_seconds: float = 0.0
+    slept_wall_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -126,8 +129,23 @@ class EvalRunSummary:
     failures: list[dict[str, str]]
 
 
+class _RoleTrackingProxy:
+    """Forwards .chat() to EvalTrackingClient tagged with a specific role."""
+
+    def __init__(self, tracker: EvalTrackingClient, role: str) -> None:
+        self._tracker = tracker
+        self._role = role
+
+    def chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        **kwargs: Any,
+    ) -> LLMResponse:
+        return self._tracker._chat_with_role(self._role, messages, **kwargs)
+
+
 class EvalTrackingClient:
-    """Wrap an LLM client to record per-call token/cache metrics and rate limits."""
+    """Wrap an LLM client to record per-call token/cache metrics, timing, and rate limits."""
 
     def __init__(self, inner: ChatClientProtocol, *, default_model: str) -> None:
         self.inner = inner
@@ -135,12 +153,18 @@ class EvalTrackingClient:
         self.calls: list[RecordedModelCall] = []
         self.rate_limit_error: Exception | None = None
 
-    def chat(
+    def for_role(self, role: str) -> _RoleTrackingProxy:
+        """Return a client proxy that records calls under the given role name."""
+        return _RoleTrackingProxy(self, role)
+
+    def _chat_with_role(
         self,
+        role: str,
         messages: Sequence[Mapping[str, Any]],
         **kwargs: Any,
     ) -> LLMResponse:
         requested_model = kwargs.get("model") or self.default_model
+        call_started = time.perf_counter()
         try:
             response = self.inner.chat(messages, **kwargs)
         except (DailyRateLimitError, RateLimitExceededError) as exc:
@@ -152,17 +176,32 @@ class EvalTrackingClient:
                 self.rate_limit_error = exc
             raise
 
+        call_wall = max(0.0, time.perf_counter() - call_started)
+        wait_sec = float(getattr(response, "rate_limit_wait_seconds", 0.0) or 0.0)
+        slept_wall = min(call_wall, wait_sec) if wait_sec > 0.0 else 0.0
+        effective_latency = max(0.0, call_wall - slept_wall)
+
         self.calls.append(
             RecordedModelCall(
                 model=response.model or str(requested_model),
+                role=role,
                 prompt_tokens=response.prompt_tokens,
                 completion_tokens=response.completion_tokens,
                 total_tokens=response.total_tokens,
                 cached=response.cached,
-                latency_seconds=response.latency_seconds,
+                latency_seconds=effective_latency,
+                rate_limit_wait_seconds=wait_sec,
+                slept_wall_seconds=slept_wall,
             )
         )
         return response
+
+    def chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        **kwargs: Any,
+    ) -> LLMResponse:
+        return self._chat_with_role("answer", messages, **kwargs)
 
 
 def _require_mapping(data: Any, context: str) -> dict[str, Any]:
@@ -556,7 +595,7 @@ def _run_variant_agent(
         hook = build_verified_check_hook(
             question=question.question,
             verify_config=verify_cfg,
-            llm_client=llm_client,
+            llm_client=llm_client.for_role("judge"),
             lookup_passage=make_toolkit_passage_lookup(toolkit),
             format_checker=check_answer,
         )
@@ -574,6 +613,9 @@ def _run_variant_agent(
     verifier_result: dict[str, Any] | None = None
     if hook is not None:
         final_result, removed_count = apply_verification(raw_result, hook.final_result)
+        judge_calls = [c for c in llm_client.calls if c.role == "judge"]
+        judge_seconds = round(sum(c.latency_seconds for c in judge_calls), 4)
+        judge_wait = round(sum(c.rate_limit_wait_seconds for c in judge_calls), 4)
         if hook.final_result is not None:
             verifier_result = {
                 "decision": hook.final_result.decision,
@@ -585,6 +627,8 @@ def _run_variant_agent(
                     for v in hook.final_result.verdicts
                 ],
                 "attempt_count": len(hook.attempts),
+                "seconds": judge_seconds,
+                "rate_limit_wait_seconds": judge_wait,
             }
         else:
             verifier_result = {
@@ -594,6 +638,8 @@ def _run_variant_agent(
                 "kept_sentences": [],
                 "verdicts": [],
                 "attempt_count": 0,
+                "seconds": judge_seconds,
+                "rate_limit_wait_seconds": judge_wait,
             }
     else:
         final_result = raw_result
@@ -608,7 +654,7 @@ def _run_variant_agent(
                 observed_item=step_chunks.get(cid),
             )
 
-    return {
+    out: dict[str, Any] = {
         "answer": final_result.answer,
         "cited_ids": list(final_result.cited_ids),
         "retrieved_ids": _collect_agent_retrieved_ids(raw_result.steps),
@@ -617,6 +663,15 @@ def _run_variant_agent(
         "verifier_result": verifier_result,
         "steps": _summarize_agent_steps(raw_result.steps),
     }
+    if hook is not None:
+        judge_calls = [c for c in llm_client.calls if c.role == "judge"]
+        out["verifier_seconds"] = round(sum(c.latency_seconds for c in judge_calls), 4)
+        out["verifier_rate_limit_wait_seconds"] = round(
+            sum(c.rate_limit_wait_seconds for c in judge_calls), 4
+        )
+        out["verifier_calls"] = len(judge_calls)
+        out["verifier_cached_calls"] = sum(1 for c in judge_calls if c.cached)
+    return out
 
 
 def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any]:
@@ -633,10 +688,15 @@ def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any
     cached_total = 0
     cached_calls = 0
 
+    total_rate_limit_wait = 0.0
+    total_slept_wall = 0.0
+
     for call in calls:
         total_prompt += call.prompt_tokens
         total_completion += call.completion_tokens
         total_tokens += call.total_tokens
+        total_rate_limit_wait += call.rate_limit_wait_seconds
+        total_slept_wall += call.slept_wall_seconds
         if call.cached:
             cached_calls += 1
             cached_prompt += call.prompt_tokens
@@ -697,6 +757,8 @@ def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any
         "cached": all_cached,
         "cached_calls": cached_calls,
         "any_cached": cached_calls > 0,
+        "rate_limit_wait_seconds": round(total_rate_limit_wait, 4),
+        "slept_wall_seconds": round(total_slept_wall, 4),
     }
 
 
@@ -770,6 +832,11 @@ def summarize_records(
                 "cached_completion_tokens": 0,
                 "uncached_records": 0,
                 "seconds": None,
+                "rate_limit_wait_seconds": 0.0,
+                "verifier_runs": 0,
+                "verifier_uncached_runs": 0,
+                "verifier_seconds": None,
+                "verifier_wait_seconds": 0.0,
             },
         )
         calls_count = int(rec.get("model_calls", 0))
@@ -779,6 +846,11 @@ def summarize_records(
         v_stats["model_calls"] += calls_count
         v_stats["uncached_calls"] += uncached_count
         v_stats["cached_calls"] += cached_count
+        v_stats["rate_limit_wait_seconds"] = round(
+            v_stats["rate_limit_wait_seconds"]
+            + float(rec.get("rate_limit_wait_seconds", 0.0)),
+            4,
+        )
 
         tok = rec.get("tokens") or {}
         v_stats["prompt_tokens"] += int(tok.get("prompt_tokens", 0))
@@ -797,6 +869,26 @@ def summarize_records(
             v_stats["uncached_records"] += 1
             prev_sec = 0.0 if v_stats["seconds"] is None else float(v_stats["seconds"])
             v_stats["seconds"] = round(prev_sec + float(rec.get("seconds", 0.0)), 4)
+
+        v_calls = int(rec.get("verifier_calls", 0))
+        v_cached = int(rec.get("verifier_cached_calls", 0))
+        if v_calls > 0:
+            v_stats["verifier_runs"] += 1
+            v_stats["verifier_wait_seconds"] = round(
+                v_stats["verifier_wait_seconds"]
+                + float(rec.get("verifier_rate_limit_wait_seconds", 0.0)),
+                4,
+            )
+            if v_cached == 0:
+                v_stats["verifier_uncached_runs"] += 1
+                prev_vsec = (
+                    0.0
+                    if v_stats["verifier_seconds"] is None
+                    else float(v_stats["verifier_seconds"])
+                )
+                v_stats["verifier_seconds"] = round(
+                    prev_vsec + float(rec.get("verifier_seconds", 0.0)), 4
+                )
 
         for model_name, m_tok in (rec.get("tokens_by_model") or {}).items():
             m_stats = by_model.setdefault(
@@ -1017,7 +1109,7 @@ def run_eval(
                     "verifier_result": None,
                 }
 
-            elapsed = round(time.perf_counter() - started, 4)
+            wall_elapsed = max(0.0, time.perf_counter() - started)
             if tracker.rate_limit_error is not None or payload is None:
                 stopped_on_rate_limit = True
                 if rate_limit_message is None and tracker.rate_limit_error is not None:
@@ -1025,6 +1117,8 @@ def run_eval(
                 break
 
             call_metrics = _aggregate_call_metrics(tracker.calls)
+            slept_wall = float(call_metrics.pop("slept_wall_seconds", 0.0))
+            elapsed = round(max(0.0, wall_elapsed - slept_wall), 4)
             record = {
                 "question_id": question.id,
                 "question_type": question.type,
@@ -1105,13 +1199,23 @@ def format_run_summary(summary: EvalRunSummary) -> str:
             if s["seconds"] is not None
             else f"n/a (0/{s['questions']} uncached records)"
         )
+        extra_v = ""
+        if v == "F" and s["verifier_runs"] > 0:
+            vsec_str = (
+                f"{s['verifier_seconds']} ({s['verifier_uncached_runs']}/{s['verifier_runs']} uncached)"
+                if s["verifier_seconds"] is not None
+                else f"n/a (0/{s['verifier_runs']} uncached)"
+            )
+            extra_v = (
+                f" | verifier_seconds={vsec_str} (wait={s['verifier_wait_seconds']}s)"
+            )
         lines.append(
             f"  {v}: questions={s['questions']} | "
             f"calls={s['model_calls']} (new={s['uncached_calls']}, cached={s['cached_calls']}) | "
             f"tokens: new={s['uncached_tokens']} (prompt={s['uncached_prompt_tokens']}, "
             f"completion={s['uncached_completion_tokens']}), "
             f"cached={s['cached_tokens']}, total={s['total_tokens']} | "
-            f"seconds={sec_str}"
+            f"seconds={sec_str} (wait={s['rate_limit_wait_seconds']}s){extra_v}"
         )
 
     lines.append("Per model:")

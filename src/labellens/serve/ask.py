@@ -219,6 +219,8 @@ def extract_citations(text: str) -> list[int]:
 
 
 _LIST_PREFIX_RE = re.compile(r"^(?:[-*•]+|\d+[.)])\s+")
+_RAW_LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*•]+|\d+[.)])\s+")
+_RAW_INDENT_RE = re.compile(r"^\s*")
 _ABBREV_ENDINGS = (
     "e.g.",
     "i.e.",
@@ -334,13 +336,23 @@ def _has_any_bracket_citation(segment: str) -> bool:
     return bool(_ANY_BRACKET_CITE_RE.search(segment))
 
 
-def split_answer_segments(
+@dataclass(frozen=True)
+class ParsedAnswerLine:
+    raw_line: str
+    prefix: str
+    is_list_item: bool
+    is_blank_or_rule: bool
+    segments: tuple[str, ...]
+    intro_exempt: bool
+
+
+def parse_answer_lines(
     text: str,
     *,
     trailing_citation_re: re.Pattern[str] | None = None,
     cited_predicate: Callable[[str], bool] | None = None,
-) -> list[str]:
-    """Split answer lines/bullets into claim segments, exempting cited-list colon intros."""
+) -> list[ParsedAnswerLine]:
+    """Parse answer text into formatting-preserving lines and claim segments."""
     cite_check = cited_predicate
     if cite_check is None:
         cite_check = (
@@ -349,16 +361,23 @@ def split_answer_segments(
             else _has_any_bracket_citation
         )
 
-    parsed_lines: list[tuple[bool, list[str]]] = []
+    draft_lines: list[tuple[str, str, bool, bool, list[str]]] = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
         if not stripped or re.fullmatch(r"[-*_]{3,}", stripped):
+            draft_lines.append((raw_line, "", False, True, []))
             continue
-        is_list_item = bool(_LIST_PREFIX_RE.match(stripped))
-        cleaned = (
-            _LIST_PREFIX_RE.sub("", stripped).strip() if is_list_item else stripped
-        )
+        list_m = _RAW_LIST_PREFIX_RE.match(raw_line)
+        is_list_item = list_m is not None
+        if list_m is not None:
+            prefix = list_m.group(0)
+            cleaned = raw_line[len(prefix) :].strip()
+        else:
+            indent_m = _RAW_INDENT_RE.match(raw_line)
+            prefix = indent_m.group(0) if indent_m is not None else ""
+            cleaned = stripped
         if not cleaned:
+            draft_lines.append((raw_line, "", False, True, []))
             continue
         line_segs = [
             seg
@@ -367,31 +386,171 @@ def split_answer_segments(
             )
             if re.search(r"[A-Za-z0-9]", seg)
         ]
-        if line_segs:
-            parsed_lines.append((is_list_item, line_segs))
+        if not line_segs:
+            draft_lines.append((raw_line, "", False, True, []))
+        else:
+            draft_lines.append((raw_line, prefix, is_list_item, False, line_segs))
 
-    segments: list[str] = []
-    n_lines = len(parsed_lines)
-    for idx, (is_list_item, line_segs) in enumerate(parsed_lines):
+    parsed: list[ParsedAnswerLine] = []
+    n_lines = len(draft_lines)
+    for idx, (raw_line, prefix, is_list_item, is_blank_or_rule, line_segs) in enumerate(
+        draft_lines
+    ):
         exempt_last = False
         if (
-            not is_list_item
+            not is_blank_or_rule
+            and not is_list_item
+            and line_segs
             and line_segs[-1].endswith(":")
             and not cite_check(line_segs[-1])
         ):
             j = idx + 1
             list_item_segs: list[str] = []
-            while j < n_lines and parsed_lines[j][0]:
-                list_item_segs.extend(parsed_lines[j][1])
+            while j < n_lines:
+                _, _, next_is_list, next_is_blank, next_segs = draft_lines[j]
+                if next_is_blank:
+                    j += 1
+                    continue
+                if not next_is_list:
+                    break
+                list_item_segs.extend(next_segs)
                 j += 1
             if list_item_segs and all(cite_check(s) for s in list_item_segs):
                 exempt_last = True
 
-        if exempt_last:
-            segments.extend(line_segs[:-1])
+        parsed.append(
+            ParsedAnswerLine(
+                raw_line=raw_line,
+                prefix=prefix,
+                is_list_item=is_list_item,
+                is_blank_or_rule=is_blank_or_rule,
+                segments=tuple(line_segs),
+                intro_exempt=exempt_last,
+            )
+        )
+    return parsed
+
+
+def split_answer_segments(
+    text: str,
+    *,
+    trailing_citation_re: re.Pattern[str] | None = None,
+    cited_predicate: Callable[[str], bool] | None = None,
+) -> list[str]:
+    """Split answer lines/bullets into claim segments, exempting cited-list colon intros."""
+    lines = parse_answer_lines(
+        text,
+        trailing_citation_re=trailing_citation_re,
+        cited_predicate=cited_predicate,
+    )
+    segments: list[str] = []
+    for line in lines:
+        if line.is_blank_or_rule:
+            continue
+        if line.intro_exempt:
+            segments.extend(line.segments[:-1])
         else:
-            segments.extend(line_segs)
+            segments.extend(line.segments)
     return segments
+
+
+def filter_answer_by_claims(
+    text: str,
+    supported_flags: Sequence[bool],
+    *,
+    trailing_citation_re: re.Pattern[str] | None = None,
+    cited_predicate: Callable[[str], bool] | None = None,
+) -> str | None:
+    """Drop unsupported claims while preserving formatting and non-empty list intros."""
+    lines = parse_answer_lines(
+        text,
+        trailing_citation_re=trailing_citation_re,
+        cited_predicate=cited_predicate,
+    )
+    claim_count = sum(
+        (len(line.segments) - 1 if line.intro_exempt else len(line.segments))
+        for line in lines
+        if not line.is_blank_or_rule
+    )
+    if claim_count != len(supported_flags):
+        return None
+
+    flag_iter = iter(supported_flags)
+    kept_flags_per_line: list[list[bool]] = []
+    for line in lines:
+        if line.is_blank_or_rule:
+            kept_flags_per_line.append([])
+            continue
+        n_claims = len(line.segments) - 1 if line.intro_exempt else len(line.segments)
+        kept_flags_per_line.append([next(flag_iter) for _ in range(n_claims)])
+
+    rendered_lines: list[tuple[bool, str]] = []
+    n_lines = len(lines)
+    for idx, line in enumerate(lines):
+        if line.is_blank_or_rule:
+            rendered_lines.append((True, line.raw_line))
+            continue
+
+        line_flags = kept_flags_per_line[idx]
+        if line.intro_exempt:
+            has_kept_list_below = False
+            j = idx + 1
+            while j < n_lines:
+                nxt = lines[j]
+                if nxt.is_blank_or_rule:
+                    j += 1
+                    continue
+                if not nxt.is_list_item:
+                    break
+                if any(kept_flags_per_line[j]):
+                    has_kept_list_below = True
+                    break
+                j += 1
+
+            prefix_segs = line.segments[:-1]
+            intro_seg = line.segments[-1]
+            kept_prefix = [
+                seg for seg, ok in zip(prefix_segs, line_flags, strict=True) if ok
+            ]
+            if has_kept_list_below:
+                if all(line_flags):
+                    rendered_lines.append((False, line.raw_line))
+                else:
+                    rendered_lines.append(
+                        (False, f"{line.prefix}{' '.join([*kept_prefix, intro_seg])}")
+                    )
+            elif kept_prefix:
+                rendered_lines.append((False, f"{line.prefix}{' '.join(kept_prefix)}"))
+            continue
+
+        kept_segs = [
+            seg for seg, ok in zip(line.segments, line_flags, strict=True) if ok
+        ]
+        if not kept_segs:
+            continue
+        if all(line_flags):
+            rendered_lines.append((False, line.raw_line))
+        else:
+            rendered_lines.append((False, f"{line.prefix}{' '.join(kept_segs)}"))
+
+    # Collapse redundant blank lines caused by dropping lines cleanly.
+    cleaned_out: list[str] = []
+    prev_blank = True
+    for is_blank, raw in rendered_lines:
+        if is_blank:
+            if not prev_blank and not raw.strip():
+                cleaned_out.append("")
+                prev_blank = True
+            elif not prev_blank and raw.strip():
+                # Keep horizontal rules only if content precedes them
+                cleaned_out.append(raw)
+                prev_blank = False
+        else:
+            cleaned_out.append(raw)
+            prev_blank = False
+    while cleaned_out and not cleaned_out[-1].strip():
+        cleaned_out.pop()
+    return "\n".join(cleaned_out)
 
 
 def find_uncited_segments(text: str) -> list[str]:

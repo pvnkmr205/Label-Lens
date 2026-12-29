@@ -428,3 +428,33 @@ def test_cache_omits_messages_and_reasoning_and_loads_existing_entries(
     assert legacy_resp.content == "Legacy reply"
     assert legacy_resp.reasoning == "Legacy reasoning trace"
     assert len(sdk.completions.calls) == 1
+
+
+def test_rate_limit_retry_excludes_sleep_wait_from_latency_and_records_wait(
+    tmp_path: Path,
+):
+    import time as time_mod
+
+    waits: list[float] = []
+
+    def handler(attempt: int, kwargs: dict[str, Any]) -> Any:
+        if attempt == 1:
+            raise _make_rate_limit_error(
+                "Rate limit reached on RPM", headers={"retry-after": "0.15"}
+            )
+        return _fake_completion("OK")
+
+    def real_sleep(sec: float) -> None:
+        waits.append(sec)
+        time_mod.sleep(sec)
+
+    client = LLMClient(
+        _cfg(tmp_path / "cache", max_retries=2),
+        api_key="test-key",
+        sdk_client=_FakeSDKClient(handler),
+        sleep_fn=real_sleep,
+    )
+    resp = client.chat([{"role": "user", "content": "wait test"}])
+    assert waits == [0.15]
+    assert resp.rate_limit_wait_seconds >= 0.12
+    assert resp.latency_seconds < 0.10

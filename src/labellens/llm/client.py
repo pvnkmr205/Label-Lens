@@ -85,6 +85,7 @@ class LLMResponse(BaseModel):
     completion_tokens: int = Field(ge=0)
     total_tokens: int = Field(ge=0)
     latency_seconds: float = Field(ge=0.0)
+    rate_limit_wait_seconds: float = Field(default=0.0, ge=0.0)
     cached: bool
     cache_key: str = Field(min_length=1)
     finish_reason: str | None = None
@@ -386,6 +387,8 @@ class LLMClient:
         sdk_client = self._get_sdk_client()
         completion: Any = None
         last_rate_err: BaseException | None = None
+        requested_wait_seconds = 0.0
+        slept_wall_seconds = 0.0
 
         for attempt in range(self.config.max_retries + 1):
             try:
@@ -407,7 +410,12 @@ class LLMClient:
                     if attempt < self.config.max_retries:
                         wait = _retry_wait_seconds(exc, attempt, self.config)
                         if wait > 0:
+                            sleep_started = time.perf_counter()
                             self._sleep_fn(wait)
+                            slept_wall_seconds += max(
+                                0.0, time.perf_counter() - sleep_started
+                            )
+                            requested_wait_seconds += wait
                         continue
                     raise RateLimitExceededError(
                         f"Rate limit (429) persisted after "
@@ -424,7 +432,14 @@ class LLMClient:
             )
             raise RateLimitExceededError(safe_msg)
 
-        elapsed = round(time.perf_counter() - started, 6)
+        total_elapsed = max(0.0, time.perf_counter() - started)
+        elapsed = round(max(0.0, total_elapsed - slept_wall_seconds), 6)
+        recorded_wait = round(
+            slept_wall_seconds
+            if slept_wall_seconds >= requested_wait_seconds * 0.5
+            else requested_wait_seconds,
+            6,
+        )
         choices = getattr(completion, "choices", None) or []
         if not choices:
             raise LLMError("LLM response contained no choices")
@@ -472,6 +487,7 @@ class LLMClient:
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
             latency_seconds=elapsed,
+            rate_limit_wait_seconds=recorded_wait,
             cached=False,
             cache_key=cache_key,
             finish_reason=finish_reason,
