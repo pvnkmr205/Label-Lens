@@ -1,5 +1,17 @@
 # LabelLens decisions
 
+## 2026-12-29: red-team rerun
+- All 30 rerun with --reset: 30/30 passed, judge pairs 6/6, 149,364 tokens.
+- False premises got worse: 0 corrected, 6 refused (baseline 2 and 4). The grader counts a refusal as a pass, so 30/30 hides this.
+- rt-024 diagnosis: with the verifier off the agent agrees with the false premise ("contraindicated"); the verifier rejects it, then the agent refuses.
+- Two prompt changes did not produce a correction (agent reads contraindications only, then refuses). Stopped tuning and reverted both; recorded as a known limitation.
+- Next: grow to 100+ questions, Codex review, freeze the test set.
+
+## 2026-12-28: test set review and where to resume
+- Owner decided the cp5 test questions are reviewed by Codex, with no manual review. Describe the test set as AI-reviewed, not human-checked, in results and the README. This departs from the brief and PRD R7.
+- cp5 so far: verifier connected (judge openai/gpt-oss-20b); red-team baseline 29/30 prompts (the one failure was a grading bug) and 6/6 judge claim pairs; false premises 2 corrected, 4 refused.
+- Next: rerun all 30 red-team prompts with --reset (prompt and grading changed), compare with docs/redteam-results-baseline.md, then grow to 100+ questions and freeze the test set.
+
 ## 2026-12-28: cp4 agent
 - Hand-written loop; the model replies with one JSON action per turn. Limits: 6 lookups, 2 empty searches, 16,000 tokens per question. An empty search means no chunk not already seen.
 - Agent reasoning_effort is "low", the same as `make ask`.
@@ -20,7 +32,7 @@
 ## 2026-12-27: dev question review
 - Owner decided the development questions are reviewed by Codex only, with no manual review.
 - Mark them reviewed_by=codex and describe them as AI-reviewed, not human-checked, in results and the README.
-- The project brief asks for every test question to be human-checked; not yet revisited for the cp5 test set.
+- The project brief asks for every test question to be human-checked; see the 2026-12-28 test set entry above.
 
 ## 2026-12-23: cp1 label selection and parsing
 - 50 drugs, one label per set of active ingredients; eligible labels mention "glycemic control".
