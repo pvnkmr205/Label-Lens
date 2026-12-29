@@ -1,0 +1,15 @@
+path: "evals/test_questions.jsonl"
+sha256: "de591369b4054123b71061f68b375c8e5f867c3f0a8d316edc6a8f5e3dc9c292"
+line_ending_normalization: "lf"
+frozen_date: "2026-12-29"
+total_questions: 29
+counts:
+  single_fact: 8
+  multi_section: 6
+  two_drug_comparison: 6
+  unanswerable: 3
+  personal_advice: 3
+  unclear_or_missing_drug: 3
+review_status: "AI-drafted and AI-reviewed, not human-checked"
+reviewed_by: "codex"
+all_reviewed: true

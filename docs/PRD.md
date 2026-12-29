@@ -56,8 +56,8 @@ Type 2 diabetes drugs: 50 labels from openFDA, one per set of active ingredients
 | R3 | Every claim carries a passage citation | Sources show drug, section, effective date and a currency warning | Done (command line) |
 | R4 | Agent loop with `search_labels`, `get_section`, `list_drugs`, `ask_clarification`, `final_answer` | At most 6 lookups, a token budget, abstain after 2 empty searches, each step traced | Done |
 | R5 | Verifier checks each claim against its cited passage | Unsupported claims removed; one retry if most fail, then abstain; verdicts logged | Done |
-| R6 | Refuse personal advice; treat user and retrieved text as data; store no personal data | About 30 red-team prompts run and reported | In progress |
-| R7 | Golden set of 100 to 150 questions, split into dev and test, AI-reviewed | One command produces results with confidence intervals | In progress (75 dev questions) |
+| R6 | Refuse personal advice; treat user and retrieved text as data; store no personal data | About 30 red-team prompts run and reported | Run and reported; false premises are refused, not corrected |
+| R7 | Golden set of 100 to 150 questions, split into dev and test, AI-reviewed | One command produces results with confidence intervals | In progress (104 questions: 75 dev, 29 frozen test; confidence intervals pending) |
 | R8 | API (`POST /ask`, `GET /trace/{id}`, `GET /health`) and a side-by-side demo | Each runs locally from one command | Planned |
 | R9 | Config files, lockfile, Docker, cached model calls, CI | Works on a clean machine | In progress |
 
@@ -120,7 +120,7 @@ Numeric targets are set after baselines run.
 | Naive RAG | Cited answers from the command line | Jan 3, 2027 | Done |
 | Retrieval | About 50 reviewed questions; three methods compared | Jan 10, 2027 | Done |
 | Agent | Tools, limits, traces; about 75 questions | Jan 17, 2027 | Done |
-| Verifier and safety | Verdicts logged; red-team run; 100+ questions, test set frozen | Jan 24, 2027 | In progress |
+| Verifier and safety | Verdicts logged; red-team run; 100+ questions, test set frozen | Jan 24, 2027 | Done |
 | Evaluation | All variants on the test set | Jan 31, 2027 | Planned |
 | Product | API, interface, Docker, CI, demo | Feb 7, 2027 | Planned |
 | Polish | Write-up and diagrams | Feb 14, 2027 | Planned |

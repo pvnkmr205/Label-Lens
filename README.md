@@ -4,7 +4,7 @@
 
 > LabelLens is a document search tool, **not medical advice**. It is not clinically validated and is not endorsed by the FDA.
 
-**Status:** in active development. Data pipeline, retrieval and the agent are complete; the claim verifier and safety testing are in progress. See the [roadmap](#roadmap).
+**Status:** in active development. Data pipeline, retrieval and the agent are complete; the claim verifier and safety testing are complete, and a test set of 29 questions is frozen. Full evaluation is next. See the [roadmap](#roadmap).
 
 ## Why
 
@@ -127,7 +127,7 @@ src/labellens/
   verify/         claim verification rules
   serve/          command-line apps
   eval/           retrieval metrics, evaluation, red-team runner
-evals/            development questions, red-team prompts, reviews
+evals/            development and test questions, red-team prompts, reviews
 docs/             PRD, results, data-quality note
 tests/
 ```
@@ -148,7 +148,7 @@ tests/
 - [x] Retrieval-augmented answers with citations
 - [x] Retrieval comparison and development question set
 - [x] Agent with tools, limits and traces
-- [ ] Verifier and safety (in progress: 100+ questions, frozen test set)
+- [x] Verifier and safety (104 questions: 75 development, 29 frozen test)
 - [ ] Full evaluation of six system variants with confidence intervals
 - [ ] API, web interface, Docker and CI
 - [ ] Demo and failure analysis

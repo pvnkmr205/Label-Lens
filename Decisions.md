@@ -1,5 +1,10 @@
 # LabelLens decisions
 
+## 2026-12-29: cp5 complete
+- 104 questions: 75 dev and 29 test. Test set is AI-drafted and AI-reviewed (Codex), not human-checked; hash frozen in evals/test_freeze.yaml. Do not edit it.
+- BM25 tokenizer now keeps comparison signs; dev results essentially unchanged.
+- Next (cp6): first fix the known issues (index files not hash-bound; source details loaded separately from the index).
+
 ## 2026-12-29: red-team rerun
 - All 30 rerun with --reset: 30/30 passed, judge pairs 6/6, 149,364 tokens.
 - False premises got worse: 0 corrected, 6 refused (baseline 2 and 4). The grader counts a refusal as a pass, so 30/30 hides this.
