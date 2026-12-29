@@ -88,6 +88,7 @@ class AskResult(BaseModel):
     invalid_citations: list[int]
     is_refusal: bool
     warnings: list[str]
+    retrieved_ids: list[str] = Field(default_factory=list)
     cited_sources: list[CitedSource]
     disclaimer: str
     prompt_tokens: int = Field(ge=0)
@@ -567,6 +568,7 @@ def ask_question(
         invalid_citations=invalid_citations,
         is_refusal=is_refusal,
         warnings=warnings,
+        retrieved_ids=[item.chunk.chunk_id for item in results],
         cited_sources=cited_sources,
         disclaimer=ask_config.disclaimer,
         prompt_tokens=response.prompt_tokens,
