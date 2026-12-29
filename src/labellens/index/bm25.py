@@ -19,10 +19,11 @@ from labellens.index.dense import (
     load_validated_index_chunks,
 )
 
-# Keeps hyphen/slash drug names (dpp-4, glp-1, sglt-2, gip/glp-1, glyburide-metformin)
-# and decimal/ratio doses (2.5, 12.5, 2.5mg, 50/1000, ml/min/1.73, u-500) intact,
-# while stripping trailing sentence periods and separating section underscores.
-_BM25_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-/][a-z0-9]+|\.[0-9]+[a-z]*)*")
+# Keeps hyphen/slash drug names (dpp-4, glp-1, sglt-2, gip/glp-1, glyburide-metformin),
+# comparison operators (<, >, <=, >=, normalized from ≤ and ≥), and decimal/ratio
+# doses (2.5, 12.5, 2.5mg, 50/1000, ml/min/1.73, u-500) intact, while stripping
+# trailing sentence periods and separating section underscores.
+_BM25_TOKEN_RE = re.compile(r"<=|>=|[<>]|[a-z0-9]+(?:[-/][a-z0-9]+|\.[0-9]+[a-z]*)*")
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,7 @@ def load_bm25_config(path: Path) -> BM25Config:
 
 
 def tokenize_for_bm25(text: str) -> list[str]:
-    """Tokenize drug label text keeping drug names and doses intact."""
+    """Tokenize drug label text keeping drug names, doses, and comparison signs intact."""
     normalized = (
         text.lower()
         .replace("_", " ")
@@ -67,6 +68,8 @@ def tokenize_for_bm25(text: str) -> list[str]:
         .replace("\u2011", "-")
         .replace("\u2013", " ")
         .replace("\u2014", " ")
+        .replace("\u2264", "<=")
+        .replace("\u2265", ">=")
     )
     return _BM25_TOKEN_RE.findall(normalized)
 

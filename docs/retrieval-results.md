@@ -21,7 +21,7 @@
 | Method | Hits | Misses | Hit Rate@5 | MRR | All Groups | All Groups Found@5 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `dense` | 43 | 5 | 0.8958 | 0.7212 | 29/48 | 0.6042 |
-| `bm25` | 41 | 7 | 0.8542 | 0.6437 | 23/48 | 0.4792 |
+| `bm25` | 41 | 7 | 0.8542 | 0.6420 | 23/48 | 0.4792 |
 | `hybrid` | 43 | 5 | 0.8958 | 0.7299 | 32/48 | 0.6667 |
 
 ## Metrics by Question Type (`top_k = 5`)
@@ -29,7 +29,7 @@
 | Question Type | Count | Method | Hits | Hit Rate@5 | MRR | All Groups | All Groups Found@5 |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
 | `single_fact` | 20 | `dense` | 18 | 0.9000 | 0.8250 | 18/20 | 0.9000 |
-| `single_fact` | 20 | `bm25` | 18 | 0.9000 | 0.7750 | 18/20 | 0.9000 |
+| `single_fact` | 20 | `bm25` | 18 | 0.9000 | 0.7708 | 18/20 | 0.9000 |
 | `single_fact` | 20 | `hybrid` | 20 | 1.0000 | 0.8375 | 20/20 | 1.0000 |
 | `multi_section` | 15 | `dense` | 15 | 1.0000 | 0.6411 | 6/15 | 0.4000 |
 | `multi_section` | 15 | `bm25` | 15 | 1.0000 | 0.6156 | 1/15 | 0.0667 |
@@ -51,7 +51,7 @@
 | `dev-007` | `single_fact` | 1 | 1 (all) | 3 (all) | 1 (all) | What does the Insulin Degludec label say about glucose monitoring and dosage adjustments in patients with kidney impairment? |
 | `dev-008` | `single_fact` | 1 | 2 (all) | 1 (all) | 1 (all) | Is the dapagliflozin and saxagliptin combination recommended during the third trimester of pregnancy? |
 | `dev-009` | `single_fact` | 1 | 1 (all) | 1 (all) | 1 (all) | What ages of children were included in the study that supported Lantus use for pediatric diabetes? |
-| `dev-010` | `single_fact` | 3 | 1 (all) | 3 (all) | 1 (all) | What should be done immediately if a patient on Segluromet shows signs of lactic acidosis? |
+| `dev-010` | `single_fact` | 3 | 1 (all) | 4 (all) | 1 (all) | What should be done immediately if a patient on Segluromet shows signs of lactic acidosis? |
 | `dev-011` | `single_fact` | 1 | 1 (all) | 1 (all) | 1 (all) | When giving Apidra to an older adult, how should the starting and maintenance doses be handled? |
 | `dev-012` | `single_fact` | 1 | 1 (all) | miss | 2 (all) | If someone overdoses on Glucotrol XL and becomes severely hypoglycemic, what emergency treatment is recommended? |
 | `dev-013` | `single_fact` | 2 | 1 (all) | 1 (all) | 1 (all) | Is Glyxambi recommended to improve glycemic control in adults with type 2 diabetes whose eGFR is below 30 mL/min/1.73 m²? |

@@ -207,3 +207,83 @@ def test_load_bm25_index_matches_faiss_ids_and_reuses_stale_and_duplicate_checks
     # Direct build_bm25_index also rejects duplicate chunk IDs
     with pytest.raises(ValueError, match="Duplicate chunk_id"):
         build_bm25_index([rows[1], dup_chunk], cfg, bm25_cfg)
+
+
+def test_tokenize_for_bm25_preserves_and_normalizes_comparison_signs():
+    assert tokenize_for_bm25("<30") == ["<", "30"]
+    assert tokenize_for_bm25("< 30") == ["<", "30"]
+    assert tokenize_for_bm25("eGFR <30 mL/min") == tokenize_for_bm25("eGFR < 30 mL/min")
+
+    assert tokenize_for_bm25(">5") == [">", "5"]
+    assert tokenize_for_bm25("> 5") == [">", "5"]
+
+    assert tokenize_for_bm25("<=45") == ["<=", "45"]
+    assert tokenize_for_bm25("<= 45") == ["<=", "45"]
+    assert tokenize_for_bm25("≤45") == ["<=", "45"]
+    assert tokenize_for_bm25("≤ 45") == ["<=", "45"]
+
+    assert tokenize_for_bm25(">=30") == [">=", "30"]
+    assert tokenize_for_bm25(">= 30") == [">=", "30"]
+    assert tokenize_for_bm25("≥30") == [">=", "30"]
+    assert tokenize_for_bm25("≥ 30") == [">=", "30"]
+
+    assert tokenize_for_bm25("eGFR ≥30 to <45") == [
+        "egfr",
+        ">=",
+        "30",
+        "to",
+        "<",
+        "45",
+    ]
+
+
+def test_bm25_search_matches_normalized_comparison_operators():
+    cfg = _index_cfg(Path("unused.jsonl"), Path("unused"))
+    bm25_cfg = BM25Config(k1=1.5, b=0.75, epsilon=0.25)
+    rows = [
+        _chunk(
+            "lt-30",
+            drug="EMPAGLIFLOZIN",
+            brand="Jardiance",
+            section="indications_and_usage",
+            text="Not recommended when eGFR <30 mL/min.",
+        ),
+        _chunk(
+            "ge-30",
+            drug="SITAGLIPTIN",
+            brand="JANUVIA",
+            section="dosage_and_administration",
+            text="Use 50 mg when eGFR ≥ 30 and ≤ 45 mL/min.",
+        ),
+        _chunk(
+            "other-1",
+            drug="METFORMIN",
+            brand="Metformin",
+            section="warnings",
+            text="Lactic acidosis risk increases with hepatic impairment.",
+        ),
+        _chunk(
+            "other-2",
+            drug="PIOGLITAZONE",
+            brand="Actos",
+            section="boxed_warning",
+            text="Thiazolidinediones may cause or exacerbate congestive heart failure.",
+        ),
+    ]
+    bm25 = build_bm25_index(rows, cfg, bm25_cfg)
+
+    hits_lt_spaced = bm25.search("< 30", top_k=5)
+    hits_lt_compact = bm25.search("<30", top_k=5)
+    assert [h.chunk.chunk_id for h in hits_lt_spaced] == [
+        h.chunk.chunk_id for h in hits_lt_compact
+    ]
+    assert hits_lt_spaced[0].chunk.chunk_id == "lt-30"
+    assert [h.score for h in hits_lt_spaced] == pytest.approx(
+        [h.score for h in hits_lt_compact]
+    )
+
+    hits_ge = bm25.search("eGFR >=30 <=45", top_k=5)
+    assert hits_ge and hits_ge[0].chunk.chunk_id == "ge-30"
+
+    # ">" only appears in neither doc -> empty hits cleanly (not matched by ">=")
+    assert bm25.search("> 999", top_k=5) == []
