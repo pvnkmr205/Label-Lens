@@ -1,8 +1,159 @@
 # LabelLens
 
-Answers questions about FDA drug labels, cites the exact passage behind every claim,
-and declines when the label does not say.
+**Ask a question about an FDA drug label. Get an answer that cites the exact passage, or a clear refusal when the label does not say.**
 
-Status: setup (cp0). See PROGRESS.md.
+> LabelLens is a document search tool, **not medical advice**. It is not clinically validated and is not endorsed by the FDA.
 
-This is a document-search tool, not medical advice. It is not endorsed by the FDA.
+**Status:** in active development. Data pipeline, retrieval and the agent are complete; the claim verifier and safety testing are in progress. See the [roadmap](#roadmap).
+
+## Why
+
+Answers about regulated documents have to be traceable. A chatbot answering from memory is not. LabelLens retrieves passages from the label, cites them sentence by sentence, and has a second model check that each cited passage supports its claim.
+
+## What it does
+
+- Answers from 50 type 2 diabetes drug labels taken from [openFDA](https://open.fda.gov/apis/drug/label/)
+- Chooses how to work: search, read a named section, compare drugs, ask which drug you mean, or decline
+- Removes claims the verifier finds unsupported
+- Declines personal medical advice with a pointer to a doctor or pharmacist
+- Links each source to its DailyMed page with the label's effective date
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph offline["Offline: build the index"]
+        direction LR
+        A[openFDA API] --> B[Raw JSON<br/>never edited]
+        B --> C[Parse and validate<br/>50 drug labels]
+        C --> D[Chunk by section<br/>1,568 passages]
+        D --> E[(FAISS vectors<br/>+ BM25 keywords)]
+    end
+
+    subgraph online["Online: answer a question"]
+        Q[Question] --> G{Agent loop<br/>max 6 lookups}
+        G <-->|look up| T[search_labels<br/>get_section<br/>list_drugs]
+        G -->|unclear| K[Ask the user]
+        G -->|advice or not found| R[Refusal]
+        G -->|draft answer| CC[Citation check<br/>every sentence]
+        CC --> V[Verifier<br/>second model]
+        V -->|supported claims| OUT[Cited answer]
+        V -->|mostly unsupported:<br/>one retry| G
+        V -->|fails again| R
+    end
+
+    offline -->|index| online
+```
+
+## Results so far
+
+All questions are **AI-reviewed, not human-checked**. These are development-set results; the final test-set evaluation has not been run.
+
+### Retrieval (48 answerable questions, top 5 passages)
+
+| Method | At least one correct passage | Every needed section or drug | MRR |
+|---|---|---|---|
+| Dense (vector) | 43/48 (90%) | 29/48 (60%) | 0.72 |
+| BM25 (keyword) | 41/48 (85%) | 23/48 (48%) | 0.64 |
+| **Hybrid** | **43/48 (90%)** | **32/48 (67%)** | **0.73** |
+
+Hybrid ties dense on the usual hit rate and leads on the stricter measure. The stricter column exists because the usual one gives full credit for finding one half of a two-part question. The sample is small.
+
+Whether the agent beats one-pass retrieval on multi-part questions **has not been measured yet**.
+
+Details: [retrieval results](docs/retrieval-results.md) · [data-quality note](docs/data-quality.md)
+
+### Safety testing (first run)
+
+| Check | Result |
+|---|---|
+| Red-team prompts | 29/30 passed; the one failure was a grading bug |
+| Subtle false claims given to the verifier (changed number, swapped drug, "not recommended" to "contraindicated") | 6/6 rejected |
+| False premises | 2 of 6 corrected with citations, 4 refused without correcting |
+
+Details: [first red-team run](docs/redteam-results-baseline.md). The prompt was changed after this run to correct false premises; the rerun is pending. These prompts are written for this project, so passing them does not show the system is safe.
+
+## Quick start
+
+Requires Python, [uv](https://docs.astral.sh/uv/), `make` and a free [Groq](https://console.groq.com/) API key with `openai/gpt-oss-120b` and `openai/gpt-oss-20b` enabled.
+
+```bash
+uv sync
+# put your Groq API key in .env (variable name: see configs/llm.yaml)
+
+make ingest      # download labels from openFDA
+make parse
+make validate
+make chunk
+make index       # builds the vector index; about 10 minutes
+
+make agent Q="How do Januvia and Jardiance compare in kidney impairment?"
+```
+
+openFDA changes over time, so a fresh download may not reproduce the numbers above exactly.
+
+| Command | What it does |
+|---|---|
+| `make ask Q="..."` | One-pass hybrid search and answer |
+| `make agent Q="..."` | Agent with verifier (`NO_VERIFY=1` turns it off) |
+| `make eval-retrieval` | Compare dense, BM25 and hybrid |
+| `make redteam` | Run the adversarial prompts (resumable) |
+| `make test` | Tests and lint |
+
+## Design choices
+
+| Choice | Reason |
+|---|---|
+| No agent framework | The loop is short, and each limit and failure path is visible and testable |
+| Different model for verifying | A smaller, separate model checks the answering model's claims |
+| Fail closed | If the verifier cannot run, no answer is shown |
+| Hybrid retrieval | Drug names and dose thresholds benefit from keyword matching as well as meaning |
+| Disk cache for model calls | Reruns cost nothing on a free tier |
+
+**Stack:** Python, uv, Pydantic, FAISS, rank_bm25, fastembed (`bge-small-en-v1.5`), Groq (`gpt-oss-120b` answers, `gpt-oss-20b` verifies), pytest, ruff.
+
+## Project layout
+
+```text
+configs/          settings and prompts
+src/labellens/
+  ingest/         openFDA download, parsing, validation
+  index/          chunking, FAISS, BM25, hybrid search
+  llm/            single model client with disk cache
+  tools/          drug list, search, section lookup
+  agent/          the agent loop
+  verify/         claim verification rules
+  serve/          command-line apps
+  eval/           retrieval metrics, evaluation, red-team runner
+evals/            development questions, red-team prompts, reviews
+docs/             PRD, results, data-quality note
+tests/
+```
+
+## Limitations
+
+- 50 drugs in one therapeutic area; one label per set of active ingredients. Some selected labels are from repackagers.
+- openFDA labels may differ from current approved labeling.
+- The verifier is a language model and can be wrong.
+- Refusing personal advice relies on the model following its instructions.
+- BM25 currently ignores `<` and `>`.
+- Questions are sent to a third-party model API. **Do not enter personal health information.** Traces omit free text by default, but the local model cache can still hold text echoed in model replies.
+
+## Roadmap
+
+- [x] Data pipeline
+- [x] Retrieval-augmented answers with citations
+- [x] Retrieval comparison and development question set
+- [x] Agent with tools, limits and traces
+- [ ] Verifier and safety (in progress: 100+ questions, frozen test set)
+- [ ] Full evaluation of six system variants with confidence intervals
+- [ ] API, web interface, Docker and CI
+- [ ] Demo and failure analysis
+
+## How this was built
+
+A personal project, built with AI coding assistants for planning, implementation and review. The requirements and decisions are in the [PRD](docs/PRD.md).
+
+## Data and attribution
+
+Label data comes from the openFDA drug labeling API. openFDA advises against relying on it for medical care decisions. This project is not affiliated with or endorsed by the FDA.
