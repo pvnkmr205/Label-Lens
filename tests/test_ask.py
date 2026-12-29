@@ -404,3 +404,67 @@ def test_ask_question_rejects_cited_chunk_with_missing_source_details(
             retriever=retriever,
             llm_client=llm,
         )
+
+
+def test_colon_list_intro_allowed_when_all_items_cited_but_uncited_facts_still_fail():
+    cfg = _sample_cfg()
+    retriever = FakeRetriever(_sample_results(5))
+
+    # Colon intro followed by all cited list items passes (even with a blank line)
+    valid_list = FakeLLMClient(
+        "Liraglutide is contraindicated with MTC [1].\n\n"
+        "Approved indications include:\n"
+        "• Improve glycemic control in adults and pediatric patients [2].\n"
+        "• Reduce major adverse cardiovascular events [2]."
+    )
+    ok_res = ask_question(
+        "Can liraglutide be used with MTC?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=valid_list,
+    )
+    assert ok_res.valid is True
+    assert ok_res.status == "cited"
+
+    # Colon intro followed by an uncited bullet item still fails
+    uncited_bullet = FakeLLMClient(
+        "Approved indications include:\n"
+        "- Improve glycemic control [2].\n"
+        "- Reduce cardiovascular risk."
+    )
+    bad_bullet_res = ask_question(
+        "Approved indications?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=uncited_bullet,
+    )
+    assert bad_bullet_res.valid is False
+    assert bad_bullet_res.status == "flagged_uncited"
+
+    # Uncited factual sentence before or after the list still fails
+    uncited_fact = FakeLLMClient(
+        "Liraglutide is a once-daily injection.\n"
+        "Approved indications include:\n"
+        "- Improve glycemic control [2]."
+    )
+    bad_fact_res = ask_question(
+        "Approved indications?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=uncited_fact,
+    )
+    assert bad_fact_res.valid is False
+    assert bad_fact_res.status == "flagged_uncited"
+
+    # Colon sentence NOT followed by a list fails
+    orphan_colon = FakeLLMClient(
+        "Approved indications include:\nImprove glycemic control."
+    )
+    bad_colon_res = ask_question(
+        "Approved indications?",
+        ask_config=cfg,
+        retriever=retriever,
+        llm_client=orphan_colon,
+    )
+    assert bad_colon_res.valid is False
+    assert bad_colon_res.status == "flagged_uncited"

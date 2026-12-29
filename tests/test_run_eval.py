@@ -573,3 +573,219 @@ def test_run_eval_cli_dispatch_and_test_guard(
     assert "written_this_run=1" in out
     assert len(load_existing_outputs(dev_out)) == 1
     assert replace(load_eval_config(cfg_path)).dev_output_path == str(dev_out)
+
+
+def test_summarize_records_separates_uncached_cached_tokens_and_uncached_seconds(
+    tmp_path: Path,
+):
+    from labellens.eval.run_eval import summarize_records
+
+    # Sample records:
+    # B: 2 uncached records -> seconds sums both (1.5 + 2.5 = 4.0)
+    # E: 1 uncached record (1000 tokens, 5.0s) + 1 cached record (1000 tokens, 0.1s) -> seconds only 5.0 (1/2)
+    # F: 1 mixed record (120b cached 1000 tok, 20b uncached 300 tok, cached_calls=2) + 1 all-cached -> 0/2 uncached records -> seconds=None
+    records = [
+        {
+            "question_id": "q1",
+            "variant": "B",
+            "outcome": "answer",
+            "stop_reason": "cited",
+            "model_calls": 1,
+            "uncached_calls": 1,
+            "cached_calls": 0,
+            "any_cached": False,
+            "tokens": {
+                "prompt_tokens": 400,
+                "completion_tokens": 100,
+                "total_tokens": 500,
+            },
+            "uncached_tokens": {
+                "prompt_tokens": 400,
+                "completion_tokens": 100,
+                "total_tokens": 500,
+            },
+            "cached_tokens": {
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+            },
+            "tokens_by_model": {
+                "openai/gpt-oss-120b": {
+                    "calls": 1,
+                    "uncached_calls": 1,
+                    "cached_calls": 0,
+                    "prompt_tokens": 400,
+                    "completion_tokens": 100,
+                    "total_tokens": 500,
+                    "uncached_tokens": 500,
+                    "cached_tokens": 0,
+                }
+            },
+            "seconds": 1.5,
+        },
+        {
+            "question_id": "q2",
+            "variant": "B",
+            "outcome": "answer",
+            "stop_reason": "cited",
+            "model_calls": 1,
+            "uncached_calls": 1,
+            "cached_calls": 0,
+            "any_cached": False,
+            "tokens": {
+                "prompt_tokens": 500,
+                "completion_tokens": 100,
+                "total_tokens": 600,
+            },
+            "uncached_tokens": {
+                "prompt_tokens": 500,
+                "completion_tokens": 100,
+                "total_tokens": 600,
+            },
+            "cached_tokens": {
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+            },
+            "tokens_by_model": {
+                "openai/gpt-oss-120b": {
+                    "calls": 1,
+                    "uncached_calls": 1,
+                    "cached_calls": 0,
+                    "prompt_tokens": 500,
+                    "completion_tokens": 100,
+                    "total_tokens": 600,
+                    "uncached_tokens": 600,
+                    "cached_tokens": 0,
+                }
+            },
+            "seconds": 2.5,
+        },
+        {
+            "question_id": "q1",
+            "variant": "F",
+            "outcome": "answer",
+            "stop_reason": "answered",
+            "model_calls": 3,
+            "uncached_calls": 1,
+            "cached_calls": 2,
+            "any_cached": True,
+            "tokens": {
+                "prompt_tokens": 1100,
+                "completion_tokens": 200,
+                "total_tokens": 1300,
+            },
+            "uncached_tokens": {
+                "prompt_tokens": 250,
+                "completion_tokens": 50,
+                "total_tokens": 300,
+            },
+            "cached_tokens": {
+                "prompt_tokens": 850,
+                "completion_tokens": 150,
+                "total_tokens": 1000,
+            },
+            "tokens_by_model": {
+                "openai/gpt-oss-120b": {
+                    "calls": 2,
+                    "uncached_calls": 0,
+                    "cached_calls": 2,
+                    "prompt_tokens": 850,
+                    "completion_tokens": 150,
+                    "total_tokens": 1000,
+                    "uncached_tokens": 0,
+                    "cached_tokens": 1000,
+                },
+                "openai/gpt-oss-20b": {
+                    "calls": 1,
+                    "uncached_calls": 1,
+                    "cached_calls": 0,
+                    "prompt_tokens": 250,
+                    "completion_tokens": 50,
+                    "total_tokens": 300,
+                    "uncached_tokens": 300,
+                    "cached_tokens": 0,
+                },
+            },
+            "seconds": 0.4,
+        },
+    ]
+
+    by_variant, by_model, failures = summarize_records(records)
+    assert failures == []
+
+    assert by_variant["B"]["uncached_tokens"] == 1100
+    assert by_variant["B"]["cached_tokens"] == 0
+    assert by_variant["B"]["uncached_records"] == 2
+    assert by_variant["B"]["seconds"] == 4.0
+
+    assert by_variant["F"]["uncached_tokens"] == 300
+    assert by_variant["F"]["cached_tokens"] == 1000
+    assert by_variant["F"]["uncached_records"] == 0
+    assert by_variant["F"]["seconds"] is None
+
+    assert by_model["openai/gpt-oss-120b"]["uncached_tokens"] == 1100
+    assert by_model["openai/gpt-oss-120b"]["cached_tokens"] == 1000
+    assert by_model["openai/gpt-oss-20b"]["uncached_tokens"] == 300
+    assert by_model["openai/gpt-oss-20b"]["cached_tokens"] == 0
+
+    from labellens.eval.run_eval import EvalRunSummary
+
+    text = format_run_summary(
+        EvalRunSummary(
+            split="dev",
+            questions_path=tmp_path / "dev.jsonl",
+            output_path=tmp_path / "out.jsonl",
+            variants_requested=("B", "F"),
+            records_written_this_run=3,
+            total_records_saved=3,
+            stopped_on_rate_limit=False,
+            rate_limit_message=None,
+            totals_by_variant=by_variant,
+            totals_by_model=by_model,
+            failures=failures,
+        )
+    )
+    assert "new=1100" in text and "seconds=4.0 (2/2 uncached records)" in text
+    assert "new=300" in text and "cached=1000" in text
+    assert "seconds=n/a (0/1 uncached records)" in text
+
+    # Check rerun=True overwrites only targeted pairs while keeping others
+    dev_path = tmp_path / "dev_questions.jsonl"
+    test_path = tmp_path / "test_questions.jsonl"
+    dev_out = tmp_path / "eval_dev_outputs.jsonl"
+    test_out = tmp_path / "eval_test_outputs.jsonl"
+    _sample_dev_rows(dev_path)
+    cfg = load_eval_config(
+        _write_test_eval_config(
+            tmp_path,
+            dev_path=dev_path,
+            test_path=test_path,
+            dev_out=dev_out,
+            test_out=test_out,
+        )
+    )
+    calls: list[str] = []
+    fake_llm = _RoutingFakeLLM(
+        lambda idx, m, model: (
+            calls.append(m[1]["content"])
+            or LLMResponse(
+                content="Answer.",
+                model="openai/gpt-oss-120b",
+                provider="groq",
+                prompt_tokens=10,
+                completion_tokens=5,
+                total_tokens=15,
+                latency_seconds=0.01,
+                cached=False,
+                cache_key=f"kr-{idx}",
+                finish_reason="stop",
+            )
+        )
+    )
+    run_eval(cfg, variants=["A"], llm_client=fake_llm)
+    assert len(calls) == 3
+    calls.clear()
+    run_eval(cfg, variants=["A"], ids=["dev-016"], rerun=True, llm_client=fake_llm)
+    assert len(calls) == 1
+    assert len(load_existing_outputs(dev_out)) == 3

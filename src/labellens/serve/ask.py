@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -18,6 +18,7 @@ from labellens.index.search import load_retriever
 from labellens.llm import LLMClient, LLMResponse, load_llm_config
 
 _CITATION_GROUP_RE = re.compile(r"[\[【](\s*\d+(?:\s*,\s*\d+)*\s*)[\]】]")
+_ANY_BRACKET_CITE_RE = re.compile(r"[\[【][^\[\]【】\n]+[\]】]")
 
 
 class RetrieverProtocol(Protocol):
@@ -325,25 +326,71 @@ def _split_line_sentences(
     return segments
 
 
+def _has_numeric_citation(segment: str) -> bool:
+    return bool(extract_citations(segment))
+
+
+def _has_any_bracket_citation(segment: str) -> bool:
+    return bool(_ANY_BRACKET_CITE_RE.search(segment))
+
+
 def split_answer_segments(
     text: str,
     *,
     trailing_citation_re: re.Pattern[str] | None = None,
+    cited_predicate: Callable[[str], bool] | None = None,
 ) -> list[str]:
-    """Split answer lines/bullets into sentence segments containing alphanumeric text."""
-    segments: list[str] = []
+    """Split answer lines/bullets into claim segments, exempting cited-list colon intros."""
+    cite_check = cited_predicate
+    if cite_check is None:
+        cite_check = (
+            _has_numeric_citation
+            if trailing_citation_re is None
+            else _has_any_bracket_citation
+        )
+
+    parsed_lines: list[tuple[bool, list[str]]] = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
         if not stripped or re.fullmatch(r"[-*_]{3,}", stripped):
             continue
-        cleaned = _LIST_PREFIX_RE.sub("", stripped).strip()
+        is_list_item = bool(_LIST_PREFIX_RE.match(stripped))
+        cleaned = (
+            _LIST_PREFIX_RE.sub("", stripped).strip() if is_list_item else stripped
+        )
         if not cleaned:
             continue
-        for seg in _split_line_sentences(
-            cleaned, trailing_citation_re=trailing_citation_re
+        line_segs = [
+            seg
+            for seg in _split_line_sentences(
+                cleaned, trailing_citation_re=trailing_citation_re
+            )
+            if re.search(r"[A-Za-z0-9]", seg)
+        ]
+        if line_segs:
+            parsed_lines.append((is_list_item, line_segs))
+
+    segments: list[str] = []
+    n_lines = len(parsed_lines)
+    for idx, (is_list_item, line_segs) in enumerate(parsed_lines):
+        exempt_last = False
+        if (
+            not is_list_item
+            and line_segs[-1].endswith(":")
+            and not cite_check(line_segs[-1])
         ):
-            if re.search(r"[A-Za-z0-9]", seg):
-                segments.append(seg)
+            j = idx + 1
+            list_item_segs: list[str] = []
+            while j < n_lines and parsed_lines[j][0]:
+                list_item_segs.extend(parsed_lines[j][1])
+                j += 1
+            if list_item_segs and all(cite_check(s) for s in list_item_segs):
+                exempt_last = True
+
+        if exempt_last:
+            segments.extend(line_segs[:-1])
+        else:
+            segments.extend(line_segs)
     return segments
 
 

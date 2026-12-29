@@ -170,8 +170,14 @@ def check_answer(answer: str, cited_ids: list[str]) -> str | None:
     if not cited_set:
         return "'cited_ids' must contain at least one chunk_id"
 
+    def _has_listed_citation(segment: str) -> bool:
+        valid, _ = _extract_segment_tokens(segment, cited_set)
+        return bool(valid)
+
     segments = split_answer_segments(
-        cleaned, trailing_citation_re=_BRACKET_TRAILING_CITE_RE
+        cleaned,
+        trailing_citation_re=_BRACKET_TRAILING_CITE_RE,
+        cited_predicate=_has_listed_citation,
     )
     if not segments:
         return "answer contains no claim sentences or bullets"

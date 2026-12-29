@@ -233,8 +233,14 @@ def build_claims_from_answer(
     cited_set = {
         cid.strip() for cid in cited_ids if isinstance(cid, str) and cid.strip()
     }
+
+    def _has_cited_id(segment: str) -> bool:
+        return bool(_extract_segment_cited_ids(segment, cited_set))
+
     segments = split_answer_segments(
-        answer.strip(), trailing_citation_re=_BRACKET_TRAILING_CITE_RE
+        answer.strip(),
+        trailing_citation_re=_BRACKET_TRAILING_CITE_RE,
+        cited_predicate=_has_cited_id,
     )
     claims: list[Claim] = []
     for seg in segments:

@@ -1259,3 +1259,44 @@ def test_format_agent_output_requires_matching_complete_source_details():
     )
     with pytest.raises(ValueError, match="disagree with cited chunk"):
         format_agent_output("Q?", mismatched_result, config=cfg, toolkit=toolkit)
+
+
+def test_agent_and_verifier_allow_cited_list_colon_intro_and_reject_uncited_facts():
+    from labellens.serve.verifier import build_claims_from_answer
+    from labellens.verify.verifier import CitedPassage
+
+    c1 = "lbl-1:boxed_warning:0000"
+    c2 = "lbl-1:indications_and_usage:0000"
+
+    good_answer = (
+        f"Contraindicated with family history of MTC [{c1}].\n\n"
+        "Approved indications include:\n"
+        f"- Glycemic control in type 2 diabetes [{c2}].\n"
+        f"- MACE reduction in established CVD [{c2}]."
+    )
+    assert check_answer(good_answer, [c1, c2]) is None
+
+    passages = {
+        c1: CitedPassage(chunk_id=c1, drug="LIRAGLUTIDE", text="MTC boxed warning."),
+        c2: CitedPassage(chunk_id=c2, drug="LIRAGLUTIDE", text="Indications text."),
+    }
+    claims = build_claims_from_answer(
+        good_answer, [c1, c2], lookup_passage=passages.get
+    )
+    # Only the 3 cited factual claims are sent to the verifier, not the colon intro line
+    assert len(claims) == 3
+    assert all("Approved indications include:" not in cl.text for cl in claims)
+
+    # Uncited bullet fails
+    bad_bullet = (
+        f"Approved indications include:\n- Glycemic control [{c2}].\n- Heart failure."
+    )
+    assert check_answer(bad_bullet, [c2]) is not None
+
+    # Uncited factual sentence fails even when list items and intro follow it
+    bad_fact = (
+        "Liraglutide lowers A1C safely.\n"
+        "Approved indications include:\n"
+        f"- Glycemic control [{c2}]."
+    )
+    assert check_answer(bad_fact, [c2]) is not None

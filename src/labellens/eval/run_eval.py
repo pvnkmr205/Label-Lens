@@ -510,6 +510,37 @@ def _run_variant_rag(
     }
 
 
+def _summarize_agent_steps(steps: Sequence[AgentStep]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for step in steps:
+        payload = step.payload if isinstance(step.payload, dict) else {}
+        obs = step.observation if isinstance(step.observation, dict) else {}
+        entry: dict[str, Any] = {
+            "step": step.step,
+            "action": step.action,
+            "tokens_used": step.tokens_used,
+        }
+        for key in ("query", "drug", "section"):
+            val = payload.get(key)
+            if isinstance(val, str) and val.strip():
+                entry[key] = val.strip()
+        if "is_empty" in obs:
+            entry["is_empty"] = bool(obs["is_empty"])
+        if isinstance(obs.get("results"), list):
+            entry["returned_count"] = len(obs["results"])
+            cids = [
+                it["chunk_id"]
+                for it in obs["results"]
+                if isinstance(it, dict) and isinstance(it.get("chunk_id"), str)
+            ]
+            if cids:
+                entry["new_chunk_ids"] = cids
+        if "error" in obs:
+            entry["error"] = str(obs["error"])
+        out.append(entry)
+    return out
+
+
 def _run_variant_agent(
     question: EvalQuestion,
     *,
@@ -584,6 +615,7 @@ def _run_variant_agent(
         "outcome": final_result.outcome,
         "stop_reason": final_result.stop_reason,
         "verifier_result": verifier_result,
+        "steps": _summarize_agent_steps(raw_result.steps),
     }
 
 
@@ -593,6 +625,12 @@ def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any
     total_prompt = 0
     total_completion = 0
     total_tokens = 0
+    uncached_prompt = 0
+    uncached_completion = 0
+    uncached_total = 0
+    cached_prompt = 0
+    cached_completion = 0
+    cached_total = 0
     cached_calls = 0
 
     for call in calls:
@@ -601,34 +639,59 @@ def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any
         total_tokens += call.total_tokens
         if call.cached:
             cached_calls += 1
+            cached_prompt += call.prompt_tokens
+            cached_completion += call.completion_tokens
+            cached_total += call.total_tokens
+        else:
+            uncached_prompt += call.prompt_tokens
+            uncached_completion += call.completion_tokens
+            uncached_total += call.total_tokens
 
         calls_by_model[call.model] = calls_by_model.get(call.model, 0) + 1
         entry = tokens_by_model.setdefault(
             call.model,
             {
                 "calls": 0,
+                "uncached_calls": 0,
                 "cached_calls": 0,
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
                 "total_tokens": 0,
+                "uncached_tokens": 0,
+                "cached_tokens": 0,
             },
         )
         entry["calls"] += 1
-        if call.cached:
-            entry["cached_calls"] += 1
         entry["prompt_tokens"] += call.prompt_tokens
         entry["completion_tokens"] += call.completion_tokens
         entry["total_tokens"] += call.total_tokens
+        if call.cached:
+            entry["cached_calls"] += 1
+            entry["cached_tokens"] += call.total_tokens
+        else:
+            entry["uncached_calls"] += 1
+            entry["uncached_tokens"] += call.total_tokens
 
     model_calls = len(calls)
     all_cached = model_calls > 0 and cached_calls == model_calls
     return {
         "model_calls": model_calls,
+        "uncached_calls": model_calls - cached_calls,
         "calls_by_model": calls_by_model,
         "tokens": {
             "prompt_tokens": total_prompt,
             "completion_tokens": total_completion,
             "total_tokens": total_tokens,
+        },
+        "uncached_tokens": {
+            "prompt_tokens": uncached_prompt,
+            "completion_tokens": uncached_completion,
+            "total_tokens": uncached_total,
+        },
+        "cached_tokens": {
+            "prompt_tokens": cached_prompt,
+            "completion_tokens": cached_completion,
+            "total_tokens": cached_total,
         },
         "tokens_by_model": tokens_by_model,
         "cached": all_cached,
@@ -637,10 +700,52 @@ def _aggregate_call_metrics(calls: Sequence[RecordedModelCall]) -> dict[str, Any
     }
 
 
+def _split_record_tokens(
+    rec: Mapping[str, Any],
+) -> tuple[dict[str, int], dict[str, int]]:
+    raw_uncached = rec.get("uncached_tokens")
+    raw_cached = rec.get("cached_tokens")
+    if isinstance(raw_uncached, Mapping) and isinstance(raw_cached, Mapping):
+        return (
+            {
+                "prompt_tokens": int(raw_uncached.get("prompt_tokens", 0)),
+                "completion_tokens": int(raw_uncached.get("completion_tokens", 0)),
+                "total_tokens": int(raw_uncached.get("total_tokens", 0)),
+            },
+            {
+                "prompt_tokens": int(raw_cached.get("prompt_tokens", 0)),
+                "completion_tokens": int(raw_cached.get("completion_tokens", 0)),
+                "total_tokens": int(raw_cached.get("total_tokens", 0)),
+            },
+        )
+
+    uncached = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    cached = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    tbm = rec.get("tokens_by_model") or {}
+    if tbm:
+        for m_tok in tbm.values():
+            m_calls = int(m_tok.get("calls", 0))
+            m_cached = int(m_tok.get("cached_calls", 0))
+            target = cached if m_calls > 0 and m_cached == m_calls else uncached
+            target["prompt_tokens"] += int(m_tok.get("prompt_tokens", 0))
+            target["completion_tokens"] += int(m_tok.get("completion_tokens", 0))
+            target["total_tokens"] += int(m_tok.get("total_tokens", 0))
+        return uncached, cached
+
+    tok = rec.get("tokens") or {}
+    total_calls = int(rec.get("model_calls", 0))
+    cached_calls = int(rec.get("cached_calls", 0))
+    target = cached if total_calls > 0 and cached_calls == total_calls else uncached
+    target["prompt_tokens"] = int(tok.get("prompt_tokens", 0))
+    target["completion_tokens"] = int(tok.get("completion_tokens", 0))
+    target["total_tokens"] = int(tok.get("total_tokens", 0))
+    return uncached, cached
+
+
 def summarize_records(
     records: Sequence[Mapping[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, str]]]:
-    """Compute per-variant and per-model call/token totals and collect failures."""
+    """Compute per-variant and per-model uncached/cached totals and collect failures."""
     by_variant: dict[str, dict[str, Any]] = {}
     by_model: dict[str, dict[str, Any]] = {}
     failures: list[dict[str, str]] = []
@@ -652,40 +757,85 @@ def summarize_records(
             {
                 "questions": 0,
                 "model_calls": 0,
+                "uncached_calls": 0,
                 "cached_calls": 0,
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
                 "total_tokens": 0,
-                "seconds": 0.0,
+                "uncached_tokens": 0,
+                "uncached_prompt_tokens": 0,
+                "uncached_completion_tokens": 0,
+                "cached_tokens": 0,
+                "cached_prompt_tokens": 0,
+                "cached_completion_tokens": 0,
+                "uncached_records": 0,
+                "seconds": None,
             },
         )
+        calls_count = int(rec.get("model_calls", 0))
+        cached_count = int(rec.get("cached_calls", 0))
+        uncached_count = int(rec.get("uncached_calls", calls_count - cached_count))
         v_stats["questions"] += 1
-        v_stats["model_calls"] += int(rec.get("model_calls", 0))
-        v_stats["cached_calls"] += int(rec.get("cached_calls", 0))
+        v_stats["model_calls"] += calls_count
+        v_stats["uncached_calls"] += uncached_count
+        v_stats["cached_calls"] += cached_count
+
         tok = rec.get("tokens") or {}
         v_stats["prompt_tokens"] += int(tok.get("prompt_tokens", 0))
         v_stats["completion_tokens"] += int(tok.get("completion_tokens", 0))
         v_stats["total_tokens"] += int(tok.get("total_tokens", 0))
-        v_stats["seconds"] = round(
-            v_stats["seconds"] + float(rec.get("seconds", 0.0)), 4
-        )
+
+        rec_uncached, rec_cached = _split_record_tokens(rec)
+        v_stats["uncached_prompt_tokens"] += rec_uncached["prompt_tokens"]
+        v_stats["uncached_completion_tokens"] += rec_uncached["completion_tokens"]
+        v_stats["uncached_tokens"] += rec_uncached["total_tokens"]
+        v_stats["cached_prompt_tokens"] += rec_cached["prompt_tokens"]
+        v_stats["cached_completion_tokens"] += rec_cached["completion_tokens"]
+        v_stats["cached_tokens"] += rec_cached["total_tokens"]
+
+        if cached_count == 0 and not rec.get("any_cached", False):
+            v_stats["uncached_records"] += 1
+            prev_sec = 0.0 if v_stats["seconds"] is None else float(v_stats["seconds"])
+            v_stats["seconds"] = round(prev_sec + float(rec.get("seconds", 0.0)), 4)
 
         for model_name, m_tok in (rec.get("tokens_by_model") or {}).items():
             m_stats = by_model.setdefault(
                 model_name,
                 {
                     "calls": 0,
+                    "uncached_calls": 0,
                     "cached_calls": 0,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
+                    "uncached_tokens": 0,
+                    "cached_tokens": 0,
                 },
             )
-            m_stats["calls"] += int(m_tok.get("calls", 0))
-            m_stats["cached_calls"] += int(m_tok.get("cached_calls", 0))
+            m_calls = int(m_tok.get("calls", 0))
+            m_cached_calls = int(m_tok.get("cached_calls", 0))
+            m_uncached_calls = int(
+                m_tok.get("uncached_calls", m_calls - m_cached_calls)
+            )
+            m_total = int(m_tok.get("total_tokens", 0))
+            if "uncached_tokens" in m_tok or "cached_tokens" in m_tok:
+                m_new_tok = int(m_tok.get("uncached_tokens", 0))
+                m_cached_tok = int(m_tok.get("cached_tokens", 0))
+            elif m_calls > 0 and m_cached_calls == m_calls:
+                m_new_tok = 0
+                m_cached_tok = m_total
+            else:
+                m_new_tok = m_total
+                m_cached_tok = 0
+
+            m_stats["calls"] += m_calls
+            m_stats["uncached_calls"] += m_uncached_calls
+            m_stats["cached_calls"] += m_cached_calls
             m_stats["prompt_tokens"] += int(m_tok.get("prompt_tokens", 0))
             m_stats["completion_tokens"] += int(m_tok.get("completion_tokens", 0))
-            m_stats["total_tokens"] += int(m_tok.get("total_tokens", 0))
+            m_stats["total_tokens"] += m_total
+            m_stats["uncached_tokens"] += m_new_tok
+            m_stats["cached_tokens"] += m_cached_tok
 
         outcome = str(rec.get("outcome", ""))
         stop_reason = str(rec.get("stop_reason", ""))
@@ -709,6 +859,7 @@ def run_eval(
     limit: int | None = None,
     ids: Sequence[str] | None = None,
     resume: bool = True,
+    rerun: bool = False,
     use_test: bool = False,
     questions_path_override: Path | None = None,
     output_path_override: Path | None = None,
@@ -743,7 +894,11 @@ def run_eval(
     else:
         candidate_questions = all_questions
 
-    saved_records = load_existing_outputs(output_path) if resume else {}
+    saved_records = load_existing_outputs(output_path) if (resume or rerun) else {}
+    if rerun:
+        for q in candidate_questions:
+            for v in selected_variants:
+                saved_records.pop((q.id, v), None)
     pending_questions = [
         q
         for q in candidate_questions
@@ -945,19 +1100,28 @@ def format_run_summary(summary: EvalRunSummary) -> str:
         if v not in summary.totals_by_variant:
             continue
         s = summary.totals_by_variant[v]
+        sec_str = (
+            f"{s['seconds']} ({s['uncached_records']}/{s['questions']} uncached records)"
+            if s["seconds"] is not None
+            else f"n/a (0/{s['questions']} uncached records)"
+        )
         lines.append(
-            f"  {v}: questions={s['questions']} | calls={s['model_calls']} "
-            f"(cached={s['cached_calls']}) | tokens={s['total_tokens']} "
-            f"(prompt={s['prompt_tokens']}, completion={s['completion_tokens']}) | "
-            f"seconds={s['seconds']}"
+            f"  {v}: questions={s['questions']} | "
+            f"calls={s['model_calls']} (new={s['uncached_calls']}, cached={s['cached_calls']}) | "
+            f"tokens: new={s['uncached_tokens']} (prompt={s['uncached_prompt_tokens']}, "
+            f"completion={s['uncached_completion_tokens']}), "
+            f"cached={s['cached_tokens']}, total={s['total_tokens']} | "
+            f"seconds={sec_str}"
         )
 
     lines.append("Per model:")
     for model_name in sorted(summary.totals_by_model):
         m = summary.totals_by_model[model_name]
         lines.append(
-            f"  {model_name}: calls={m['calls']} (cached={m['cached_calls']}) | "
-            f"tokens={m['total_tokens']} (prompt={m['prompt_tokens']}, "
+            f"  {model_name}: calls={m['calls']} "
+            f"(new={m['uncached_calls']}, cached={m['cached_calls']}) | "
+            f"tokens: new={m['uncached_tokens']}, cached={m['cached_tokens']}, "
+            f"total={m['total_tokens']} (prompt={m['prompt_tokens']}, "
             f"completion={m['completion_tokens']})"
         )
 
@@ -1004,6 +1168,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Ignore existing output file and rerun selected pairs cleanly.",
     )
     parser.add_argument(
+        "--rerun",
+        action="store_true",
+        help="Rerun matching --ids/--variants while keeping other saved records.",
+    )
+    parser.add_argument(
         "--test",
         action="store_true",
         help="Explicitly allow reading the frozen test split instead of dev.",
@@ -1029,6 +1198,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit=args.limit,
         ids=args.ids,
         resume=not args.no_resume,
+        rerun=args.rerun,
         use_test=args.test,
         questions_path_override=args.questions,
         output_path_override=args.output,
