@@ -142,6 +142,7 @@ def test_load_repo_index_config():
         == "Represent this sentence for searching relevant passages: "
     )
     assert cfg.default_top_k == 5
+    assert cfg.data_manifest_path == "data/raw/openfda/20261223T083517Z/manifest.json"
 
 
 def test_build_index_skips_headings_prepends_header_and_keeps_text_unchanged(
@@ -425,4 +426,134 @@ def test_build_and_load_index_reject_duplicate_chunk_ids(tmp_path: Path):
         c1.model_dump_json() + "\n" + c2.model_dump_json() + "\n", encoding="utf-8"
     )
     with pytest.raises(ValueError, match="Duplicate chunk_id"):
+        load_dense_index(cfg, embedder=embedder)
+
+
+def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
+    tmp_path: Path,
+):
+    from dataclasses import replace
+
+    from labellens.index.bm25 import BM25Config, load_bm25_index
+    from labellens.index.hybrid import HybridConfig, load_hybrid_index
+
+    chunks_path = tmp_path / "chunks.jsonl"
+    data_manifest_path = tmp_path / "data_manifest.json"
+    index_dir = tmp_path / "faiss"
+
+    data_manifest_path.write_text('{"run_id": "20261223T083517Z"}\n', encoding="utf-8")
+    row1 = _chunk(
+        "met-1",
+        drug="METFORMIN",
+        brand="Metformin",
+        section="boxed_warning",
+        token_count=15,
+        text="WARNING: LACTIC ACIDOSIS risk in renal impairment.",
+    )
+    row2 = _chunk(
+        "sit-1",
+        drug="SITAGLIPTIN",
+        brand="Januvia",
+        section="dosage_and_administration",
+        token_count=14,
+        text="Recommended dose is 100 mg once daily.",
+    )
+    chunks_path.write_text(
+        row1.model_dump_json() + "\n" + row2.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+
+    cfg = replace(
+        _index_cfg(chunks_path, index_dir), data_manifest_path=str(data_manifest_path)
+    )
+    bm25_cfg = BM25Config(k1=1.5, b=0.75, epsilon=0.25)
+    hybrid_cfg = HybridConfig(
+        rrf_k=60, dense_weight=1.0, bm25_weight=1.0, candidate_k=10
+    )
+    embedder = FakeEmbedder()
+    summary = build_index(cfg, embedder=embedder, tokenizer=FakeTokenizer())
+
+    assert len(summary.chunks_sha256) == 64
+    assert (
+        summary.data_manifest_sha256 is not None
+        and len(summary.data_manifest_sha256) == 64
+    )
+    assert len(summary.index_sha256) == 64
+    assert len(summary.metadata_sha256) == 64
+    assert summary.indexed_count == 2
+
+    # 1. Matching hashes: dense, BM25, and hybrid load cleanly; BM25 shares verified chunks
+    dense = load_dense_index(cfg, embedder=embedder)
+    bm25 = load_bm25_index(cfg, bm25_cfg)
+    hybrid = load_hybrid_index(cfg, bm25_cfg, hybrid_cfg, embedder=embedder)
+    assert dense.chunk_ids == ("met-1", "sit-1")
+    assert bm25.chunks == dense.chunks
+    assert hybrid._bm25.chunks == hybrid._dense.chunks
+
+    manifest_path = index_dir / cfg.manifest_filename
+    original_manifest = manifest_path.read_text(encoding="utf-8")
+    original_chunks = chunks_path.read_text(encoding="utf-8")
+    original_dm = data_manifest_path.read_text(encoding="utf-8")
+    original_index_bytes = (index_dir / cfg.index_filename).read_bytes()
+    original_metadata = (index_dir / cfg.metadata_filename).read_text(encoding="utf-8")
+
+    # 2. Changed model name
+    with pytest.raises(ValueError, match="make index"):
+        load_dense_index(replace(cfg, model_name="other/model"), embedder=embedder)
+
+    # 3. Changed source chunks file
+    chunks_path.write_text(
+        row1.model_copy(update={"text": "Changed source text."}).model_dump_json()
+        + "\n"
+        + row2.model_dump_json()
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="make index"):
+        load_dense_index(cfg, embedder=embedder)
+    chunks_path.write_text(original_chunks, encoding="utf-8")
+
+    # 4. Changed raw data manifest
+    data_manifest_path.write_text('{"run_id": "different"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="make index"):
+        load_dense_index(cfg, embedder=embedder)
+    data_manifest_path.write_text(original_dm, encoding="utf-8")
+
+    # 5. Changed index.faiss bytes
+    (index_dir / cfg.index_filename).write_bytes(
+        original_index_bytes[:-1] + bytes([original_index_bytes[-1] ^ 0xFF])
+    )
+    with pytest.raises(ValueError, match="index_sha256.*make index"):
+        load_dense_index(cfg, embedder=embedder)
+    with pytest.raises(ValueError, match="index_sha256.*make index"):
+        load_bm25_index(cfg, bm25_cfg)
+    (index_dir / cfg.index_filename).write_bytes(original_index_bytes)
+
+    # 6. Changed index metadata file (same count and unique IDs, different contents)
+    (index_dir / cfg.metadata_filename).write_text(
+        row2.model_dump_json() + "\n" + row1.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="metadata_sha256.*make index"):
+        load_dense_index(cfg, embedder=embedder)
+    (index_dir / cfg.metadata_filename).write_text(original_metadata, encoding="utf-8")
+
+    # 7. Missing hash records (one at a time)
+    for field in (
+        "chunks_sha256",
+        "data_manifest_sha256",
+        "index_sha256",
+        "metadata_sha256",
+        "indexed_count",
+    ):
+        tampered = json.loads(original_manifest)
+        del tampered[field]
+        manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+        with pytest.raises(ValueError, match="make index"):
+            load_dense_index(cfg, embedder=embedder)
+        manifest_path.write_text(original_manifest, encoding="utf-8")
+
+    # 8. Missing manifest file itself
+    manifest_path.unlink()
+    with pytest.raises(ValueError, match="make index"):
         load_dense_index(cfg, embedder=embedder)

@@ -38,6 +38,7 @@ chunk:
 
 index:
   chunks_path: "data/processed/chunks.jsonl"
+  data_manifest_path: "data/raw/openfda/20261223T083517Z/manifest.json"
   index_dir: "data/processed/faiss_bge_small"
   index_filename: "index.faiss"
   metadata_filename: "chunks.jsonl"

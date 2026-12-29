@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from labellens.index.bm25 import load_bm25_config, load_bm25_index
+from labellens.index.bm25 import build_bm25_index, load_bm25_config, load_bm25_index
 from labellens.index.dense import (
     format_search_results,
     load_dense_index,
@@ -43,7 +43,12 @@ def load_retrievers(config_path: Path, methods: Sequence[str]) -> dict[str, Any]
         loaded["dense"] = load_dense_index(index_config)
     if "bm25" in method_set:
         bm25_config = load_bm25_config(config_path)
-        loaded["bm25"] = load_bm25_index(index_config, bm25_config)
+        if "dense" in loaded:
+            loaded["bm25"] = build_bm25_index(
+                loaded["dense"].chunks, index_config, bm25_config
+            )
+        else:
+            loaded["bm25"] = load_bm25_index(index_config, bm25_config)
     if "hybrid" in method_set:
         bm25_config = load_bm25_config(config_path)
         hybrid_config = load_hybrid_config(config_path)
@@ -51,6 +56,15 @@ def load_retrievers(config_path: Path, methods: Sequence[str]) -> dict[str, Any]
             loaded["hybrid"] = HybridIndex(
                 dense_index=loaded["dense"],
                 bm25_index=loaded["bm25"],
+                index_config=index_config,
+                hybrid_config=hybrid_config,
+            )
+        elif "dense" in loaded:
+            loaded["hybrid"] = HybridIndex(
+                dense_index=loaded["dense"],
+                bm25_index=build_bm25_index(
+                    loaded["dense"].chunks, index_config, bm25_config
+                ),
                 index_config=index_config,
                 hybrid_config=hybrid_config,
             )

@@ -7,7 +7,7 @@ from typing import Protocol
 
 import yaml
 
-from labellens.index.bm25 import BM25Config, BM25Index, load_bm25_index
+from labellens.index.bm25 import BM25Config, BM25Index, build_bm25_index
 from labellens.index.dense import (
     EmbedderProtocol,
     IndexConfig,
@@ -190,19 +190,20 @@ def load_hybrid_index(
     embedder: EmbedderProtocol | None = None,
     index_dir_override: Path | None = None,
     chunks_path_override: Path | None = None,
+    data_manifest_path_override: Path | None = None,
 ) -> HybridIndex:
-    """Load validated dense and BM25 indexes and return a fused HybridIndex."""
+    """Load a verified dense index and build BM25 over those same chunks."""
     dense_index = load_dense_index(
         index_config,
         embedder=embedder,
         index_dir_override=index_dir_override,
         chunks_path_override=chunks_path_override,
+        data_manifest_path_override=data_manifest_path_override,
     )
-    bm25_index = load_bm25_index(
+    bm25_index = build_bm25_index(
+        dense_index.chunks,
         index_config,
         bm25_config,
-        index_dir_override=index_dir_override,
-        chunks_path_override=chunks_path_override,
     )
     return HybridIndex(
         dense_index=dense_index,
