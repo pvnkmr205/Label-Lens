@@ -143,6 +143,7 @@ def test_load_repo_index_config():
     )
     assert cfg.default_top_k == 5
     assert cfg.data_manifest_path == "data/raw/openfda/20261223T083517Z/manifest.json"
+    assert cfg.corpus_path == "data/processed/corpus.jsonl"
 
 
 def test_build_index_skips_headings_prepends_header_and_keeps_text_unchanged(
@@ -463,8 +464,13 @@ def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
         encoding="utf-8",
     )
 
+    corpus_path = tmp_path / "corpus.jsonl"
+    corpus_path.write_text('{"id": "lbl-1"}\n', encoding="utf-8")
+
     cfg = replace(
-        _index_cfg(chunks_path, index_dir), data_manifest_path=str(data_manifest_path)
+        _index_cfg(chunks_path, index_dir),
+        data_manifest_path=str(data_manifest_path),
+        corpus_path=str(corpus_path),
     )
     bm25_cfg = BM25Config(k1=1.5, b=0.75, epsilon=0.25)
     hybrid_cfg = HybridConfig(
@@ -478,6 +484,7 @@ def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
         summary.data_manifest_sha256 is not None
         and len(summary.data_manifest_sha256) == 64
     )
+    assert summary.corpus_sha256 is not None and len(summary.corpus_sha256) == 64
     assert len(summary.index_sha256) == 64
     assert len(summary.metadata_sha256) == 64
     assert summary.indexed_count == 2
@@ -488,12 +495,14 @@ def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
     hybrid = load_hybrid_index(cfg, bm25_cfg, hybrid_cfg, embedder=embedder)
     assert dense.chunk_ids == ("met-1", "sit-1")
     assert bm25.chunks == dense.chunks
+    assert hybrid.chunks == dense.chunks
     assert hybrid._bm25.chunks == hybrid._dense.chunks
 
     manifest_path = index_dir / cfg.manifest_filename
     original_manifest = manifest_path.read_text(encoding="utf-8")
     original_chunks = chunks_path.read_text(encoding="utf-8")
     original_dm = data_manifest_path.read_text(encoding="utf-8")
+    original_corpus = corpus_path.read_text(encoding="utf-8")
     original_index_bytes = (index_dir / cfg.index_filename).read_bytes()
     original_metadata = (index_dir / cfg.metadata_filename).read_text(encoding="utf-8")
 
@@ -519,6 +528,12 @@ def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
         load_dense_index(cfg, embedder=embedder)
     data_manifest_path.write_text(original_dm, encoding="utf-8")
 
+    # 4b. Changed corpus source file
+    corpus_path.write_text('{"id": "lbl-changed"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="corpus_sha256.*make index"):
+        load_dense_index(cfg, embedder=embedder)
+    corpus_path.write_text(original_corpus, encoding="utf-8")
+
     # 5. Changed index.faiss bytes
     (index_dir / cfg.index_filename).write_bytes(
         original_index_bytes[:-1] + bytes([original_index_bytes[-1] ^ 0xFF])
@@ -542,6 +557,7 @@ def test_index_hash_binding_checks_all_files_and_bm25_shares_verified_chunks(
     for field in (
         "chunks_sha256",
         "data_manifest_sha256",
+        "corpus_sha256",
         "index_sha256",
         "metadata_sha256",
         "indexed_count",

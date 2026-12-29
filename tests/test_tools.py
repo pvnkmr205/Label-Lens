@@ -330,3 +330,162 @@ def test_get_section_returns_ordered_chunks_and_handles_missing_and_limits(
     assert unknown.matched_drug is None
     assert unknown.reason is not None
     assert "Zituvio" in unknown.reason
+
+
+def test_toolkit_from_config_shares_verified_index_chunks_and_rejects_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import yaml
+
+    from labellens.index import dense as dense_mod
+    from labellens.ingest.parse import LabelRecord
+
+    chunks_path = tmp_path / "chunks.jsonl"
+    corpus_path = tmp_path / "corpus.jsonl"
+    index_dir = tmp_path / "faiss"
+
+    rec = LabelRecord(
+        id="lbl-met",
+        set_id="set-met",
+        effective_time="20260101",
+        brand_names=["Glucophage"],
+        generic_names=["metformin hydrochloride"],
+        substance_names=["METFORMIN HYDROCHLORIDE"],
+        manufacturers=["Bristol Myers"],
+        application_number="NDA020357",
+        source_query="metformin",
+        raw_file_path="unused.json",
+        sections={"boxed_warning": ["WARNING: LACTIC ACIDOSIS."]},
+    )
+    chunk = _chunk(
+        "lbl-met:boxed_warning:0000",
+        label_id="lbl-met",
+        drug="METFORMIN",
+        brand="Glucophage",
+        section="boxed_warning",
+        chunk_index=0,
+        text="WARNING: LACTIC ACIDOSIS.",
+    )
+    # Match chunk's set_id to corpus rec
+    chunk = chunk.model_copy(update={"set_id": "set-met"})
+    chunks_path.write_text(chunk.model_dump_json() + "\n", encoding="utf-8")
+    corpus_path.write_text(rec.model_dump_json() + "\n", encoding="utf-8")
+
+    idx_cfg = IndexConfig(
+        chunks_path=str(chunks_path),
+        index_dir=str(index_dir),
+        index_filename="index.faiss",
+        metadata_filename="chunks.jsonl",
+        manifest_filename="manifest.json",
+        model_name="BAAI/bge-small-en-v1.5",
+        model_cache_dir=str(index_dir / "cache"),
+        tokenizer_name="BAAI/bge-small-en-v1.5",
+        tokenizer_cache_dir=str(index_dir / "tok"),
+        model_max_tokens=512,
+        heading_max_words=12,
+        header_format="Drug: {drug} | Brand: {brand} | Section: {section}\n{text}",
+        batch_size=8,
+        query_instruction="Represent this sentence for searching relevant passages: ",
+        default_top_k=5,
+        corpus_path=str(corpus_path),
+    )
+    build_index(idx_cfg, embedder=_FakeEmbedder(), tokenizer=_DummyTokenizer())
+
+    index_yaml = tmp_path / "index.yaml"
+    index_yaml.write_text(
+        yaml.safe_dump(
+            {
+                "index": {
+                    "chunks_path": str(chunks_path),
+                    "corpus_path": str(corpus_path),
+                    "index_dir": str(index_dir),
+                    "index_filename": "index.faiss",
+                    "metadata_filename": "chunks.jsonl",
+                    "manifest_filename": "manifest.json",
+                    "model_name": "BAAI/bge-small-en-v1.5",
+                    "model_cache_dir": str(index_dir / "cache"),
+                    "tokenizer_name": "BAAI/bge-small-en-v1.5",
+                    "tokenizer_cache_dir": str(index_dir / "tok"),
+                    "model_max_tokens": 512,
+                    "heading_max_words": 12,
+                    "header_format": "Drug: {drug} | Brand: {brand} | Section: {section}\n{text}",
+                    "batch_size": 8,
+                    "query_instruction": "Represent this sentence for searching relevant passages: ",
+                    "default_top_k": 5,
+                },
+                "bm25": {"k1": 1.5, "b": 0.75, "epsilon": 0.25},
+                "hybrid": {
+                    "rrf_k": 60,
+                    "dense_weight": 1.0,
+                    "bm25_weight": 1.0,
+                    "candidate_k": 5,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    tools_yaml = tmp_path / "tools.yaml"
+    tools_yaml.write_text(
+        yaml.safe_dump(
+            {
+                "tools": {
+                    "index_config_path": str(index_yaml),
+                    "data_config_path": "configs/data.yaml",
+                    "corpus_path": str(corpus_path),
+                    "chunks_path": str(chunks_path),
+                    "search_top_k": 5,
+                    "max_search_top_k": 10,
+                    "max_section_chunks": 10,
+                    "max_drugs": 10,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(dense_mod, "FastEmbedder", lambda cfg: _FakeEmbedder())
+
+    # 1. Matching files and hashes load cleanly and share indexed chunks
+    tk = LabelToolkit.from_config(tools_yaml)
+    assert tk.get_chunk(chunk.chunk_id) == tk._hybrid.chunks[0]
+
+    # 2. Tampering chunks_path on disk fails verification even if index metadata wasn't touched
+    orig_chunks = chunks_path.read_text(encoding="utf-8")
+    chunks_path.write_text(
+        chunk.model_copy(update={"brand": "OtherBrand"}).model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="make index"):
+        LabelToolkit.from_config(tools_yaml)
+    chunks_path.write_text(orig_chunks, encoding="utf-8")
+
+    # 3. Changing corpus.jsonl without rebuilding index fails hash check
+    orig_corpus = corpus_path.read_text(encoding="utf-8")
+    corpus_path.write_text(
+        rec.model_copy(update={"effective_time": "20990101"}).model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="corpus_sha256.*make index"):
+        LabelToolkit.from_config(tools_yaml)
+    corpus_path.write_text(orig_corpus, encoding="utf-8")
+
+    # 4. Missing or mismatched corpus details in LabelToolkit constructor raise clear errors
+    mismatched_rec = rec.model_copy(update={"set_id": "set-other"})
+    with pytest.raises(ValueError, match="disagree with chunk"):
+        LabelToolkit(
+            config=load_tools_config(tools_yaml),
+            entries=tk._entries,
+            aliases_by_label={"lbl-met": {"metformin"}},
+            chunks=[chunk],
+            hybrid_index=tk._hybrid,
+            corpus_records=[mismatched_rec],
+        )
+    with pytest.raises(ValueError, match="Missing corpus source details"):
+        LabelToolkit(
+            config=load_tools_config(tools_yaml),
+            entries=tk._entries,
+            aliases_by_label={"lbl-met": {"metformin"}},
+            chunks=[chunk],
+            hybrid_index=tk._hybrid,
+            corpus_records=[],
+        )

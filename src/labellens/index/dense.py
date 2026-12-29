@@ -54,6 +54,7 @@ class IndexConfig:
     query_instruction: str
     default_top_k: int
     data_manifest_path: str | None = None
+    corpus_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,8 @@ class IndexSummary:
     index_size_bytes: int
     data_manifest_path: str | None = None
     data_manifest_sha256: str | None = None
+    corpus_path: str | None = None
+    corpus_sha256: str | None = None
     index_sha256: str = ""
     metadata_sha256: str = ""
 
@@ -149,6 +152,10 @@ def load_index_config(path: Path) -> IndexConfig:
         if raw_data_manifest is not None
         else None
     )
+    raw_corpus = cfg.get("corpus_path")
+    corpus_path = (
+        _require_str(cfg, "corpus_path", "index") if raw_corpus is not None else None
+    )
 
     return IndexConfig(
         chunks_path=_require_str(cfg, "chunks_path", "index"),
@@ -167,6 +174,7 @@ def load_index_config(path: Path) -> IndexConfig:
         query_instruction=query_instruction,
         default_top_k=default_top_k,
         data_manifest_path=data_manifest_path,
+        corpus_path=corpus_path,
     )
 
 
@@ -278,6 +286,24 @@ def _tokenizer_from_index_config(config: IndexConfig) -> TokenizerProtocol:
     return load_hf_tokenizer(dummy_chunk_cfg)
 
 
+def _hash_optional_input(
+    config_value: str | None,
+    override: Path | None,
+    *,
+    label: str,
+) -> tuple[str | None, str | None]:
+    resolved = (
+        override
+        if override is not None
+        else (Path(config_value) if config_value is not None else None)
+    )
+    if resolved is None:
+        return None, None
+    if not resolved.is_file():
+        raise FileNotFoundError(f"{label} file not found: {resolved}")
+    return resolved.as_posix(), _sha256_file(resolved)
+
+
 def build_index(
     config: IndexConfig,
     *,
@@ -286,6 +312,7 @@ def build_index(
     chunks_path_override: Path | None = None,
     index_dir_override: Path | None = None,
     data_manifest_path_override: Path | None = None,
+    corpus_path_override: Path | None = None,
 ) -> IndexSummary:
     """Embed non-heading chunks with metadata headers and save a FAISS CPU index."""
     started = time.perf_counter()
@@ -297,26 +324,18 @@ def build_index(
     index_dir = (
         index_dir_override if index_dir_override is not None else Path(config.index_dir)
     )
-    resolved_data_manifest_path = (
-        data_manifest_path_override
-        if data_manifest_path_override is not None
-        else (
-            Path(config.data_manifest_path)
-            if config.data_manifest_path is not None
-            else None
-        )
-    )
     if not chunks_path.is_file():
         raise FileNotFoundError(f"Chunks file not found: {chunks_path}")
-    data_manifest_path_str: str | None = None
-    data_manifest_sha256: str | None = None
-    if resolved_data_manifest_path is not None:
-        if not resolved_data_manifest_path.is_file():
-            raise FileNotFoundError(
-                f"Data manifest file not found: {resolved_data_manifest_path}"
-            )
-        data_manifest_path_str = resolved_data_manifest_path.as_posix()
-        data_manifest_sha256 = _sha256_file(resolved_data_manifest_path)
+    data_manifest_path_str, data_manifest_sha256 = _hash_optional_input(
+        config.data_manifest_path,
+        data_manifest_path_override,
+        label="Data manifest",
+    )
+    corpus_path_str, corpus_sha256 = _hash_optional_input(
+        config.corpus_path,
+        corpus_path_override,
+        label="Corpus",
+    )
 
     all_chunks = [
         ChunkRecord.model_validate_json(line)
@@ -410,6 +429,8 @@ def build_index(
         index_size_bytes=index_size_bytes,
         data_manifest_path=data_manifest_path_str,
         data_manifest_sha256=data_manifest_sha256,
+        corpus_path=corpus_path_str,
+        corpus_sha256=corpus_sha256,
         index_sha256=index_sha256,
         metadata_sha256=metadata_sha256,
     )
@@ -491,19 +512,37 @@ def _require_manifest_sha256(manifest: dict[str, Any], field: str) -> str:
     return value
 
 
-def _resolve_data_manifest_path(
-    config: IndexConfig,
+def _verify_optional_manifest_hash(
+    config_value: str | None,
     manifest: dict[str, Any],
-    data_manifest_path_override: Path | None,
-) -> Path | None:
-    if data_manifest_path_override is not None:
-        return data_manifest_path_override
-    if config.data_manifest_path is not None:
-        return Path(config.data_manifest_path)
-    recorded = manifest.get("data_manifest_path")
-    if isinstance(recorded, str) and recorded.strip():
-        return Path(recorded)
-    return None
+    override: Path | None,
+    *,
+    path_key: str,
+    hash_key: str,
+    label: str,
+) -> None:
+    resolved: Path | None
+    if override is not None:
+        resolved = override
+    elif config_value is not None:
+        resolved = Path(config_value)
+    else:
+        recorded = manifest.get(path_key)
+        resolved = (
+            Path(recorded) if isinstance(recorded, str) and recorded.strip() else None
+        )
+
+    if resolved is not None:
+        if not resolved.is_file():
+            raise ValueError(f"{label} file not found ({resolved}); run make index")
+        expected_sha256 = _require_manifest_sha256(manifest, hash_key)
+        actual_sha256 = _sha256_file(resolved)
+        if expected_sha256 != actual_sha256:
+            raise ValueError(f"Index manifest {hash_key} mismatch; run make index")
+    elif manifest.get(hash_key) is not None:
+        raise ValueError(
+            f"Index manifest missing {path_key} for recorded {hash_key}; run make index"
+        )
 
 
 def load_validated_index_chunks(
@@ -512,6 +551,7 @@ def load_validated_index_chunks(
     index_dir_override: Path | None = None,
     chunks_path_override: Path | None = None,
     data_manifest_path_override: Path | None = None,
+    corpus_path_override: Path | None = None,
 ) -> tuple[list[ChunkRecord], dict[str, Any]]:
     """Verify manifest freshness, index file hashes, and duplicate IDs."""
     index_dir = (
@@ -558,24 +598,22 @@ def load_validated_index_chunks(
     if expected_chunks_sha256 != actual_chunks_sha256:
         raise ValueError("Index manifest chunks_sha256 mismatch; run make index")
 
-    resolved_data_manifest_path = _resolve_data_manifest_path(
-        config, manifest, data_manifest_path_override
+    _verify_optional_manifest_hash(
+        config.data_manifest_path,
+        manifest,
+        data_manifest_path_override,
+        path_key="data_manifest_path",
+        hash_key="data_manifest_sha256",
+        label="Data manifest",
     )
-    if resolved_data_manifest_path is not None:
-        if not resolved_data_manifest_path.is_file():
-            raise ValueError(
-                f"Data manifest file not found ({resolved_data_manifest_path}); run make index"
-            )
-        expected_dm_sha256 = _require_manifest_sha256(manifest, "data_manifest_sha256")
-        actual_dm_sha256 = _sha256_file(resolved_data_manifest_path)
-        if expected_dm_sha256 != actual_dm_sha256:
-            raise ValueError(
-                "Index manifest data_manifest_sha256 mismatch; run make index"
-            )
-    elif manifest.get("data_manifest_sha256") is not None:
-        raise ValueError(
-            "Index manifest missing data_manifest_path for recorded data_manifest_sha256; run make index"
-        )
+    _verify_optional_manifest_hash(
+        config.corpus_path,
+        manifest,
+        corpus_path_override,
+        path_key="corpus_path",
+        hash_key="corpus_sha256",
+        label="Corpus",
+    )
 
     chunks = [
         ChunkRecord.model_validate_json(line)
@@ -613,6 +651,7 @@ def load_dense_index(
     index_dir_override: Path | None = None,
     chunks_path_override: Path | None = None,
     data_manifest_path_override: Path | None = None,
+    corpus_path_override: Path | None = None,
 ) -> DenseIndex:
     """Load an existing FAISS CPU index and aligned ChunkRecords from disk."""
     index_dir = (
@@ -627,6 +666,7 @@ def load_dense_index(
         index_dir_override=index_dir_override,
         chunks_path_override=chunks_path_override,
         data_manifest_path_override=data_manifest_path_override,
+        corpus_path_override=corpus_path_override,
     )
     faiss_index = faiss.read_index(str(index_path))
     if faiss_index.ntotal != len(chunks):

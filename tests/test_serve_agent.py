@@ -767,10 +767,52 @@ def test_verified_hook_retry_then_partial_accept_filters_answer_and_traces(
     assert final_result.answer == f"Metformin warns about lactic acidosis [{c1}]."
     assert final_result.cited_ids == [c1]
 
+    fake_toolkit = LabelToolkit(
+        config=load_tools_config(),
+        entries=[
+            DrugEntry(
+                generic_name="METFORMIN",
+                brand_name="Metformin",
+                brand_names=["Metformin"],
+                label_id="lbl-1",
+            )
+        ],
+        aliases_by_label={"lbl-1": {"metformin"}},
+        chunks=[
+            ChunkRecord(
+                chunk_id=c1,
+                drug="METFORMIN",
+                brand="Metformin",
+                section="warnings",
+                label_id="lbl-1",
+                set_id="set-1",
+                effective_time="20260101",
+                source_url="https://api.fda.gov/drug/label.json",
+                chunk_index=0,
+                token_count=10,
+                text=passages[c1].text,
+            ),
+            ChunkRecord(
+                chunk_id=c2,
+                drug="METFORMIN",
+                brand="Metformin",
+                section="dosage",
+                label_id="lbl-1",
+                set_id="set-1",
+                effective_time="20260101",
+                source_url="https://api.fda.gov/drug/label.json",
+                chunk_index=0,
+                token_count=10,
+                text=passages[c2].text,
+            ),
+        ],
+        hybrid_index=type("_H", (), {"search": lambda self, q, **kw: []})(),
+    )
     rendered = format_agent_output(
         "What does metformin warn about and how is it taken?",
         final_result,
         config=agent_cfg,
+        toolkit=fake_toolkit,
         removed_claims_count=removed,
         judge_tokens=hook.judge_tokens,
         verification_decision="accept",
@@ -1090,3 +1132,130 @@ def test_verifier_failure_returns_error_with_verifier_error_stop_reason(
     assert final_result.cited_ids == []
     assert final_result.stop_reason == "verifier_error"
     assert removed == 0
+
+
+def test_format_agent_output_requires_matching_complete_source_details():
+    from labellens.agent.loop import AgentStep
+
+    cfg = _sample_cfg()
+    cid = "lbl-1:warnings:0000"
+    chunk = ChunkRecord(
+        chunk_id=cid,
+        drug="METFORMIN",
+        brand="Glucophage",
+        section="warnings",
+        label_id="lbl-1",
+        set_id="set-1",
+        effective_time="20260101",
+        source_url="https://api.fda.gov/drug/label.json",
+        chunk_index=0,
+        token_count=12,
+        text="Lactic acidosis warning.",
+    )
+    toolkit = LabelToolkit(
+        config=load_tools_config(),
+        entries=[
+            DrugEntry(
+                generic_name="METFORMIN",
+                brand_name="Glucophage",
+                brand_names=["Glucophage"],
+                label_id="lbl-1",
+            )
+        ],
+        aliases_by_label={"lbl-1": {"metformin", "glucophage"}},
+        chunks=[chunk],
+        hybrid_index=type("_H", (), {"search": lambda self, q, **kw: []})(),
+    )
+    good_result = AgentResult(
+        answer=f"Warning [{cid}].",
+        outcome="answer",
+        stop_reason="answered",
+        cited_ids=[cid],
+        steps=[
+            AgentStep(
+                step=1,
+                action="search_labels",
+                payload={"query": "warning", "drug": "metformin"},
+                observation={
+                    "results": [
+                        {
+                            "chunk_id": cid,
+                            "drug": "METFORMIN",
+                            "brand": "Glucophage",
+                            "section": "warnings",
+                            "label_id": "lbl-1",
+                            "text": "Lactic acidosis warning.",
+                        }
+                    ]
+                },
+                tokens_used=50,
+            )
+        ],
+        total_tokens=50,
+    )
+
+    # 1. Matching complete details succeed
+    rendered = format_agent_output("Q?", good_result, config=cfg, toolkit=toolkit)
+    assert (
+        f"[{cid}] drug=METFORMIN | brand=Glucophage | section=warnings | "
+        f"effective_date=20260101 | "
+        f"source_url=https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=set-1"
+    ) in rendered
+
+    # 2. Missing toolkit (no partial step_chunks fallback allowed)
+    with pytest.raises(ValueError, match="toolkit is required"):
+        format_agent_output("Q?", good_result, config=cfg, toolkit=None)
+
+    # 3. Missing chunk in toolkit (no partial details allowed)
+    empty_toolkit = LabelToolkit(
+        config=load_tools_config(),
+        entries=[],
+        aliases_by_label={},
+        chunks=[],
+        hybrid_index=type("_H", (), {"search": lambda self, q, **kw: []})(),
+    )
+    with pytest.raises(ValueError, match="Missing verified source details"):
+        format_agent_output("Q?", good_result, config=cfg, toolkit=empty_toolkit)
+
+    # 4. Missing source field on verified chunk raises clear error
+    incomplete_chunk = chunk.model_copy(update={"effective_time": None})
+    incomplete_toolkit = LabelToolkit(
+        config=load_tools_config(),
+        entries=toolkit._entries,
+        aliases_by_label={"lbl-1": {"metformin"}},
+        chunks=[incomplete_chunk],
+        hybrid_index=type("_H", (), {"search": lambda self, q, **kw: []})(),
+    )
+    with pytest.raises(ValueError, match="effective_date"):
+        format_agent_output("Q?", good_result, config=cfg, toolkit=incomplete_toolkit)
+
+    # 5. Mismatched details between step observation and verified chunk raise clear error
+    mismatched_result = AgentResult(
+        answer=good_result.answer,
+        outcome="answer",
+        stop_reason="answered",
+        cited_ids=[cid],
+        steps=[
+            AgentStep(
+                step=1,
+                action="search_labels",
+                payload={"query": "warning", "drug": "metformin"},
+                observation={
+                    "results": [
+                        {
+                            "chunk_id": cid,
+                            "drug": "SITAGLIPTIN",
+                            "brand": "Glucophage",
+                            "section": "warnings",
+                            "label_id": "lbl-1",
+                            "text": "Lactic acidosis warning.",
+                        }
+                    ]
+                },
+                tokens_used=50,
+            )
+        ],
+        total_tokens=50,
+    )
+    with pytest.raises(ValueError, match="disagree with cited chunk"):
+        format_agent_output("Q?", mismatched_result, config=cfg, toolkit=toolkit)

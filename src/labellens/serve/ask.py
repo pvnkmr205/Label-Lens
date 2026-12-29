@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from labellens.index.chunk import ChunkRecord
 from labellens.index.dense import SearchResult
 from labellens.index.search import load_retriever
 from labellens.llm import LLMClient, LLMResponse, load_llm_config
@@ -388,6 +389,113 @@ def evaluate_answer(
     return "cited", True, cited, invalid, refusal, warnings
 
 
+@dataclass(frozen=True)
+class ResolvedSourceDetails:
+    chunk_id: str
+    drug: str
+    brand: str
+    section: str
+    effective_date: str
+    source_url: str
+    text: str
+
+
+def resolve_chunk_source_details(
+    chunk: ChunkRecord | None,
+    *,
+    chunk_id: str | None = None,
+    dailymed_url_template: str,
+    observed_item: Mapping[str, Any] | None = None,
+) -> ResolvedSourceDetails:
+    """Validate complete source details for one cited chunk and reject partial/mismatched data."""
+    target_id = chunk.chunk_id if chunk is not None else (chunk_id or "<unknown>")
+    if chunk is None:
+        raise ValueError(
+            f"Missing verified source details for cited chunk {target_id!r}."
+        )
+    if chunk_id is not None and chunk.chunk_id != chunk_id:
+        raise ValueError(
+            f"Source details chunk_id mismatch: expected {chunk_id!r}, got {chunk.chunk_id!r}."
+        )
+
+    drug = chunk.drug.strip()
+    brand = chunk.brand.strip()
+    section = chunk.section.strip()
+    effective_date = (chunk.effective_time or "").strip()
+    set_id = (chunk.set_id or "").strip()
+    raw_source_url = chunk.source_url.strip()
+
+    missing: list[str] = []
+    if not drug:
+        missing.append("drug")
+    if not brand:
+        missing.append("brand")
+    if not section:
+        missing.append("section")
+    if not effective_date:
+        missing.append("effective_date")
+    if "{set_id}" in dailymed_url_template and not set_id:
+        missing.append("set_id")
+    if not raw_source_url:
+        missing.append("source_url")
+
+    if missing:
+        raise ValueError(
+            f"Missing required source details for cited chunk {chunk.chunk_id!r}: "
+            f"{', '.join(missing)}."
+        )
+
+    source_url = (
+        dailymed_url_template.format(set_id=set_id)
+        if "{set_id}" in dailymed_url_template
+        else raw_source_url
+    )
+
+    if observed_item is not None:
+        mismatches: list[str] = []
+        obs_cid = observed_item.get("chunk_id")
+        if obs_cid is not None and str(obs_cid).strip() != chunk.chunk_id:
+            mismatches.append(
+                f"chunk_id (chunk={chunk.chunk_id!r} vs observed={obs_cid!r})"
+            )
+        for field_name, expected_val in (
+            ("label_id", chunk.label_id),
+            ("drug", chunk.drug),
+            ("brand", chunk.brand),
+            ("section", chunk.section),
+            ("effective_time", chunk.effective_time or ""),
+            ("text", chunk.text),
+        ):
+            obs_val = observed_item.get(field_name)
+            if obs_val is not None and obs_val != expected_val:
+                mismatches.append(
+                    f"{field_name} (chunk={expected_val!r} vs observed={obs_val!r})"
+                )
+        obs_set_id = observed_item.get("set_id")
+        if obs_set_id is not None and obs_set_id != set_id:
+            mismatches.append(f"set_id (chunk={set_id!r} vs observed={obs_set_id!r})")
+        obs_url = observed_item.get("source_url")
+        if obs_url is not None and obs_url not in {raw_source_url, source_url}:
+            mismatches.append(
+                f"source_url (chunk={raw_source_url!r}/{source_url!r} vs observed={obs_url!r})"
+            )
+        if mismatches:
+            raise ValueError(
+                f"Source details disagree with cited chunk {chunk.chunk_id!r}: "
+                + "; ".join(mismatches)
+            )
+
+    return ResolvedSourceDetails(
+        chunk_id=chunk.chunk_id,
+        drug=drug,
+        brand=brand,
+        section=section,
+        effective_date=effective_date,
+        source_url=source_url,
+        text=chunk.text,
+    )
+
+
 def ask_question(
     question: str,
     *,
@@ -419,23 +527,22 @@ def ask_question(
         for num in cited_numbers:
             item = by_rank.get(num)
             if item is None:
-                continue
-            c = item.chunk
-            source_url = (
-                ask_config.dailymed_url_template.format(set_id=c.set_id)
-                if c.set_id
-                else c.source_url
+                raise ValueError(f"Missing retrieved passage for cited number [{num}].")
+            details = resolve_chunk_source_details(
+                item.chunk,
+                chunk_id=item.chunk.chunk_id,
+                dailymed_url_template=ask_config.dailymed_url_template,
             )
             cited_sources.append(
                 CitedSource(
                     citation_number=num,
-                    chunk_id=c.chunk_id,
-                    drug=c.drug,
-                    brand=c.brand,
-                    section=c.section,
-                    effective_time=c.effective_time,
-                    source_url=source_url,
-                    text=c.text,
+                    chunk_id=details.chunk_id,
+                    drug=details.drug,
+                    brand=details.brand,
+                    section=details.section,
+                    effective_time=details.effective_date,
+                    source_url=details.source_url,
+                    text=details.text,
                 )
             )
 

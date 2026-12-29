@@ -8,6 +8,7 @@ from typing import Protocol
 import yaml
 
 from labellens.index.bm25 import BM25Config, BM25Index, build_bm25_index
+from labellens.index.chunk import ChunkRecord
 from labellens.index.dense import (
     EmbedderProtocol,
     IndexConfig,
@@ -149,6 +150,11 @@ class HybridIndex:
         """Return aligned chunk IDs shared by dense and BM25."""
         return self._bm25.chunk_ids
 
+    @property
+    def chunks(self) -> tuple[ChunkRecord, ...]:
+        """Return verified chunks shared by dense and BM25."""
+        return self._bm25.chunks
+
     def search(
         self,
         question: str,
@@ -191,6 +197,7 @@ def load_hybrid_index(
     index_dir_override: Path | None = None,
     chunks_path_override: Path | None = None,
     data_manifest_path_override: Path | None = None,
+    corpus_path_override: Path | None = None,
 ) -> HybridIndex:
     """Load a verified dense index and build BM25 over those same chunks."""
     dense_index = load_dense_index(
@@ -199,6 +206,7 @@ def load_hybrid_index(
         index_dir_override=index_dir_override,
         chunks_path_override=chunks_path_override,
         data_manifest_path_override=data_manifest_path_override,
+        corpus_path_override=corpus_path_override,
     )
     bm25_index = build_bm25_index(
         dense_index.chunks,

@@ -183,6 +183,7 @@ class LabelToolkit:
         aliases_by_label: dict[str, set[str]],
         chunks: Sequence[ChunkRecord],
         hybrid_index: HybridRetrieverProtocol,
+        corpus_records: Sequence[LabelRecord] | None = None,
     ) -> None:
         self.config = config
         self._entries = sorted(
@@ -200,10 +201,41 @@ class LabelToolkit:
             for k in keys:
                 self._exact_lookup.setdefault(k, entry)
 
+        self._entries_by_label: dict[str, DrugEntry] = {
+            e.label_id: e for e in self._entries
+        }
         self._sections_by_label: dict[str, dict[str, list[ChunkRecord]]] = defaultdict(
             lambda: defaultdict(list)
         )
+        records_by_id = (
+            {r.id: r for r in corpus_records} if corpus_records is not None else None
+        )
         for chunk in chunks:
+            entry = self._entries_by_label.get(chunk.label_id)
+            if entry is not None and (
+                chunk.drug != entry.generic_name or chunk.brand != entry.brand_name
+            ):
+                raise ValueError(
+                    f"Source details disagree with chunk {chunk.chunk_id!r}: "
+                    f"chunk=({chunk.drug!r}, {chunk.brand!r}) vs "
+                    f"corpus=({entry.generic_name!r}, {entry.brand_name!r})"
+                )
+            if records_by_id is not None:
+                rec = records_by_id.get(chunk.label_id)
+                if rec is None:
+                    raise ValueError(
+                        f"Missing corpus source details for chunk {chunk.chunk_id!r} "
+                        f"(label_id={chunk.label_id!r})"
+                    )
+                if (
+                    chunk.set_id != rec.set_id
+                    or chunk.effective_time != rec.effective_time
+                ):
+                    raise ValueError(
+                        f"Source details disagree with chunk {chunk.chunk_id!r}: "
+                        f"chunk=(set_id={chunk.set_id!r}, effective_time={chunk.effective_time!r}) vs "
+                        f"corpus=(set_id={rec.set_id!r}, effective_time={rec.effective_time!r})"
+                    )
             self._sections_by_label[chunk.label_id][chunk.section.lower()].append(chunk)
         for sec_map in self._sections_by_label.values():
             for sec_chunks in sec_map.values():
@@ -241,6 +273,28 @@ class LabelToolkit:
         if not chunks_path.is_file():
             raise FileNotFoundError(f"Chunks file not found: {chunks_path}")
 
+        idx_cfg_path = Path(config.index_config_path)
+        index_cfg = load_index_config(idx_cfg_path)
+        if chunks_path.resolve() != Path(index_cfg.chunks_path).resolve():
+            raise ValueError(
+                f"tools.chunks_path ({chunks_path}) does not match index.chunks_path ({index_cfg.chunks_path})"
+            )
+        if (
+            index_cfg.corpus_path is not None
+            and corpus_path.resolve() != Path(index_cfg.corpus_path).resolve()
+        ):
+            raise ValueError(
+                f"tools.corpus_path ({corpus_path}) does not match index.corpus_path ({index_cfg.corpus_path})"
+            )
+        bm25_cfg = load_bm25_config(idx_cfg_path)
+        hybrid_cfg = load_hybrid_config(idx_cfg_path)
+        hybrid_index = load_hybrid_index(
+            index_cfg,
+            bm25_cfg,
+            hybrid_cfg,
+            corpus_path_override=corpus_path,
+        )
+
         records = [
             LabelRecord.model_validate_json(line)
             for line in corpus_path.read_text(encoding="utf-8").splitlines()
@@ -276,17 +330,7 @@ class LabelToolkit:
             aliases.discard("")
             aliases_by_label[rec.id] = aliases
 
-        chunks = [
-            ChunkRecord.model_validate_json(line)
-            for line in chunks_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-
-        idx_cfg_path = Path(config.index_config_path)
-        index_cfg = load_index_config(idx_cfg_path)
-        bm25_cfg = load_bm25_config(idx_cfg_path)
-        hybrid_cfg = load_hybrid_config(idx_cfg_path)
-        hybrid_index = load_hybrid_index(index_cfg, bm25_cfg, hybrid_cfg)
+        chunks = hybrid_index.chunks
 
         return cls(
             config=config,
@@ -294,6 +338,7 @@ class LabelToolkit:
             aliases_by_label=aliases_by_label,
             chunks=chunks,
             hybrid_index=hybrid_index,
+            corpus_records=records,
         )
 
     def resolve_drug(self, drug: str) -> DrugEntry | None:

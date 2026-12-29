@@ -23,7 +23,11 @@ from labellens.agent.loop import (
     run_agent,
 )
 from labellens.llm import LLMClient, load_llm_config
-from labellens.serve.ask import ChatClientProtocol, split_answer_segments
+from labellens.serve.ask import (
+    ChatClientProtocol,
+    resolve_chunk_source_details,
+    split_answer_segments,
+)
 from labellens.serve.verifier import (
     VerificationAttempt,
     apply_verification,
@@ -416,30 +420,24 @@ def format_agent_output(
     step_chunks = _collect_step_chunks(result.steps)
     lines.extend(["", "Sources:"])
     if result.cited_ids:
+        if toolkit is None:
+            raise ValueError(
+                "Missing verified source details: toolkit is required when formatting cited sources."
+            )
         for cid in result.cited_ids:
-            chunk = toolkit.get_chunk(cid) if toolkit is not None else None
-            if chunk is not None:
-                source_url = (
-                    config.dailymed_url_template.format(set_id=chunk.set_id)
-                    if chunk.set_id
-                    else chunk.source_url
-                )
-                lines.append(
-                    f"[{cid}] drug={chunk.drug} | brand={chunk.brand} | "
-                    f"section={chunk.section} | effective_date={chunk.effective_time or ''} | "
-                    f"source_url={source_url}"
-                )
-                if show_passages and chunk.text:
-                    lines.append(f"    Passage: {chunk.text}")
-            else:
-                obs_item = step_chunks.get(cid, {})
-                lines.append(
-                    f"[{cid}] drug={obs_item.get('drug', '')} | "
-                    f"brand={obs_item.get('brand', '')} | "
-                    f"section={obs_item.get('section', '')}"
-                )
-                if show_passages and obs_item.get("text"):
-                    lines.append(f"    Passage: {obs_item['text']}")
+            details = resolve_chunk_source_details(
+                toolkit.get_chunk(cid),
+                chunk_id=cid,
+                dailymed_url_template=config.dailymed_url_template,
+                observed_item=step_chunks.get(cid),
+            )
+            lines.append(
+                f"[{details.chunk_id}] drug={details.drug} | brand={details.brand} | "
+                f"section={details.section} | effective_date={details.effective_date} | "
+                f"source_url={details.source_url}"
+            )
+            if show_passages and details.text:
+                lines.append(f"    Passage: {details.text}")
     else:
         lines.append("  (none)")
 

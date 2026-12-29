@@ -373,3 +373,34 @@ def test_load_ask_config_rejects_invalid_retrieval_method(tmp_path: Path):
     with pytest.raises(ValueError, match="retrieval_method"):
         load_ask_config(bad_yaml)
     assert replace(_sample_cfg(), retrieval_method="dense").retrieval_method == "dense"
+
+
+@pytest.mark.parametrize(
+    "updates,expected_missing",
+    [
+        ({"brand": "  "}, "brand"),
+        ({"effective_time": None}, "effective_date"),
+        ({"set_id": ""}, "set_id"),
+    ],
+)
+def test_ask_question_rejects_cited_chunk_with_missing_source_details(
+    updates: dict[str, object],
+    expected_missing: str,
+):
+    cfg = _sample_cfg()
+    results = _sample_results(2)
+    results[0] = SearchResult(
+        rank=1,
+        score=results[0].score,
+        chunk=results[0].chunk.model_copy(update=updates),
+    )
+    retriever = FakeRetriever(results)
+    llm = FakeLLMClient("Claim supported by passage [1].")
+
+    with pytest.raises(ValueError, match=expected_missing):
+        ask_question(
+            "What does the label say?",
+            ask_config=cfg,
+            retriever=retriever,
+            llm_client=llm,
+        )
