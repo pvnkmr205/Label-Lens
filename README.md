@@ -154,8 +154,19 @@ tests/
 - [ ] Demo and failure analysis
 
 ## How this was built
+ 
+I own this project and built it with AI assistants in defined roles:
+ 
+| Who | Role |
+|---|---|
+| Me (Pavan Kumar) | Project owner: chose the problem and scope, made the design and process decisions, ran and verified each step, and wrote the evaluation metric and bootstrap functions |
+| Claude | Orchestrator: planned the checkpoints, wrote one task brief at a time, reviewed reports, and guided my code |
+| Antigravity | Coding agent: implemented most of the pipeline, retrieval, agent, verifier and tooling |
+| Codex | Reviewer: reviewed code and the development and test questions |
+ 
+The requirements are in the [PRD](docs/PRD.md). Claude also supplied parts of the agent loop and verifier fixes. The test questions and claim judgments are AI-made and AI-reviewed, not human-checked. Decisions, including what did not work, are recorded in [Decisions.md](Decisions.md).
 
-A personal project, built with AI coding assistants for planning, implementation and review. The requirements and decisions are in the [PRD](docs/PRD.md).
+
 
 ## Data and attribution
 
