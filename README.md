@@ -159,7 +159,7 @@ I own this project and built it with AI assistants in defined roles:
  
 | Who | Role |
 |---|---|
-| Me (Pavan Kumar) | Project owner: chose the problem and scope, made the design and process decisions, ran and verified each step, and wrote the evaluation metric and bootstrap functions |
+| Me | Project owner: chose the problem and scope, made the design and process decisions, ran and verified each step, and wrote the evaluation metric and bootstrap functions |
 | Claude | Orchestrator: planned the checkpoints, wrote one task brief at a time, reviewed reports, and guided my code |
 | Antigravity | Coding agent: implemented most of the pipeline, retrieval, agent, verifier and tooling |
 | Codex | Reviewer: reviewed code and the development and test questions |
