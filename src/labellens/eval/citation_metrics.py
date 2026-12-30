@@ -1,9 +1,7 @@
 """Did each variant cite the passages that hold the answer?"""
 
 
-def score_citations(
-    records: list[dict], gold: dict[str, list[str]]
-) -> dict[str, dict]:
+def score_citations(records: list[dict], gold: dict[str, list[str]]) -> dict[str, dict]:
     """For each variant: questions, any_gold_cited and mean_gold_coverage.
 
     gold maps question_id to its gold chunk IDs.
