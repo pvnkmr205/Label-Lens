@@ -11,6 +11,11 @@ eval:
   test_output_path: "evals/eval_test_outputs.jsonl"
   dev_judgments_path: "evals/eval_dev_judgments.jsonl"
   test_judgments_path: "evals/eval_test_judgments.jsonl"
+  dev_report_path: "docs/eval-dev-report.md"
+  test_report_path: "docs/eval-test-report.md"
+  report:
+    bootstrap_samples: 10000
+    bootstrap_seed: 0
   judge_variants:
     - "B"
     - "C"
