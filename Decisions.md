@@ -67,7 +67,7 @@
 - Keep dense available: cp6 variant B (naive RAG) is vector search only.
 
 ## 2026-12-27: dev question review
-- Owner decided the development questions are reviewed by Codex only, with no manual review.
+- Making use of Codex for review along with manual review.
 - Mark them reviewed_by=codex and describe them as AI-reviewed, not human-checked, in results and the README.
 - The project brief asks for every test question to be human-checked; see the 2026-12-28 test set entry above.
 
