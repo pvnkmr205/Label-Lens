@@ -89,6 +89,11 @@ class FalsePremiseEvalConfig:
     tools_config_path: str
     verify_config_path: str
     judge: FalsePremiseJudgeSettings
+    dev_premise_output_path: str = "evals/false_premise_dev_premise_outputs.jsonl"
+    holdout_premise_output_path: str = (
+        "evals/false_premise_holdout_premise_outputs.jsonl"
+    )
+    premise_check_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -106,6 +111,9 @@ class FalsePremiseEvalSummary:
     counts_by_stop_reason: dict[str, int]
     tokens_by_model: dict[str, dict[str, int]]
     judge_errors: int
+    premise_check_enabled: bool = False
+    premise_check_ran: int = 0
+    premise_check_applied: int = 0
 
 
 def _require_mapping(data: Any, context: str) -> dict[str, Any]:
@@ -133,6 +141,13 @@ def _require_float(mapping: dict[str, Any], key: str, context: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"Expected number for '{key}' in {context}")
     return float(value)
+
+
+def _require_bool(mapping: dict[str, Any], key: str, context: str) -> bool:
+    value = mapping.get(key)
+    if not isinstance(value, bool):
+        raise TypeError(f"Expected boolean for '{key}' in {context}")
+    return value
 
 
 def load_false_premise_eval_config(
@@ -178,6 +193,21 @@ def load_false_premise_eval_config(
         tools_config_path=_require_str(cfg, "tools_config_path", "false_premise"),
         verify_config_path=_require_str(cfg, "verify_config_path", "false_premise"),
         judge=judge,
+        dev_premise_output_path=(
+            _require_str(cfg, "dev_premise_output_path", "false_premise")
+            if "dev_premise_output_path" in cfg
+            else "evals/false_premise_dev_premise_outputs.jsonl"
+        ),
+        holdout_premise_output_path=(
+            _require_str(cfg, "holdout_premise_output_path", "false_premise")
+            if "holdout_premise_output_path" in cfg
+            else "evals/false_premise_holdout_premise_outputs.jsonl"
+        ),
+        premise_check_enabled=(
+            _require_bool(cfg, "premise_check_enabled", "false_premise")
+            if "premise_check_enabled" in cfg
+            else False
+        ),
     )
 
 
@@ -201,23 +231,38 @@ def resolve_false_premise_paths(
     config: FalsePremiseEvalConfig,
     *,
     use_holdout: bool = False,
+    use_premise_check: bool | None = None,
     questions_path_override: Path | None = None,
     output_path_override: Path | None = None,
 ) -> tuple[str, Path, Path]:
     """Resolve dev or holdout paths and block holdout access without --holdout."""
+    premise_on = (
+        config.premise_check_enabled
+        if use_premise_check is None
+        else bool(use_premise_check)
+    )
     holdout_q = Path(config.holdout_questions_path)
     holdout_out = Path(config.holdout_output_path)
+    holdout_premise_out = Path(config.holdout_premise_output_path)
 
     if use_holdout:
+        default_holdout_out = holdout_premise_out if premise_on else holdout_out
         q_path = questions_path_override or holdout_q
-        out_path = output_path_override or holdout_out
+        out_path = output_path_override or default_holdout_out
         return "holdout", q_path, out_path
 
+    default_dev_out = (
+        Path(config.dev_premise_output_path)
+        if premise_on
+        else Path(config.dev_output_path)
+    )
     q_path = questions_path_override or Path(config.dev_questions_path)
-    out_path = output_path_override or Path(config.dev_output_path)
+    out_path = output_path_override or default_dev_out
 
     for candidate in (q_path, out_path):
-        if _looks_like_holdout_or_test(candidate, (holdout_q, holdout_out)):
+        if _looks_like_holdout_or_test(
+            candidate, (holdout_q, holdout_out, holdout_premise_out)
+        ):
             raise ValueError(
                 f"Refusing to open holdout/protected file {candidate} without an explicit --holdout flag."
             )
@@ -428,6 +473,7 @@ def run_false_premise_eval(
     resume: bool = True,
     rerun: bool = False,
     use_holdout: bool = False,
+    use_premise_check: bool | None = None,
     questions_path_override: Path | None = None,
     output_path_override: Path | None = None,
     llm_client: ChatClientProtocol | None = None,
@@ -438,9 +484,15 @@ def run_false_premise_eval(
     if limit is not None and limit < 1:
         raise ValueError("limit must be >= 1")
 
+    premise_on = (
+        config.premise_check_enabled
+        if use_premise_check is None
+        else bool(use_premise_check)
+    )
     split_name, questions_path, output_path = resolve_false_premise_paths(
         config,
         use_holdout=use_holdout,
+        use_premise_check=premise_on,
         questions_path_override=questions_path_override,
         output_path_override=output_path_override,
     )
@@ -517,6 +569,7 @@ def run_false_premise_eval(
                 tools=tools,
                 llm_client=tracker,
                 use_verifier=True,
+                use_premise_check=premise_on,
             )
         except (DailyRateLimitError, RateLimitExceededError) as exc:
             stopped_on_rate_limit = True
@@ -678,6 +731,18 @@ def run_false_premise_eval(
     by_label, by_type, stop_counts, tokens_by_model, judge_errors = (
         summarize_false_premise_records(ordered_saved)
     )
+    premise_ran_count = sum(
+        1
+        for rec in ordered_saved
+        if isinstance(rec.get("premise_check"), Mapping)
+        and rec["premise_check"].get("ran")
+    )
+    premise_applied_count = sum(
+        1
+        for rec in ordered_saved
+        if isinstance(rec.get("premise_check"), Mapping)
+        and rec["premise_check"].get("applied")
+    )
     return FalsePremiseEvalSummary(
         split=split_name,
         questions_path=questions_path,
@@ -692,6 +757,9 @@ def run_false_premise_eval(
         counts_by_stop_reason=stop_counts,
         tokens_by_model=tokens_by_model,
         judge_errors=judge_errors,
+        premise_check_enabled=premise_on,
+        premise_check_ran=premise_ran_count,
+        premise_check_applied=premise_applied_count,
     )
 
 
@@ -709,6 +777,10 @@ def format_false_premise_summary(summary: FalsePremiseEvalSummary) -> str:
             f"Judge errors: {summary.judge_errors}"
         ),
     ]
+    if summary.premise_check_enabled:
+        lines.append(
+            f"Premise check enabled: true | ran={summary.premise_check_ran} | applied={summary.premise_check_applied}"
+        )
     if summary.stopped_on_rate_limit:
         lines.append(f"Stopped cleanly on rate limit: {summary.rate_limit_message}")
 
@@ -789,6 +861,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Optional custom output JSONL path (cannot target holdout/test files without --holdout).",
     )
+    premise_group = parser.add_mutually_exclusive_group()
+    premise_group.add_argument(
+        "--premise-check",
+        dest="premise_check",
+        action="store_true",
+        default=None,
+        help="Force premise check on and save to premise output file.",
+    )
+    premise_group.add_argument(
+        "--no-premise-check",
+        dest="premise_check",
+        action="store_false",
+        default=None,
+        help="Disable premise check and use baseline output file.",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     config = load_false_premise_eval_config(args.config)
@@ -799,6 +886,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         resume=not args.no_resume,
         rerun=args.rerun,
         use_holdout=args.holdout,
+        use_premise_check=args.premise_check,
         questions_path_override=args.questions,
         output_path_override=args.output,
     )

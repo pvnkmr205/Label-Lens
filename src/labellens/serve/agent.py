@@ -20,9 +20,16 @@ from labellens.agent.loop import (
     AgentLimits,
     AgentResult,
     AgentStep,
+    AgentTools,
     run_agent,
 )
-from labellens.llm import LLMClient, load_llm_config
+from labellens.agent.premise import build_correction
+from labellens.llm import (
+    DailyRateLimitError,
+    LLMClient,
+    RateLimitExceededError,
+    load_llm_config,
+)
 from labellens.serve.ask import (
     ChatClientProtocol,
     resolve_chunk_source_details,
@@ -30,19 +37,58 @@ from labellens.serve.ask import (
 )
 from labellens.serve.verifier import (
     VerificationAttempt,
+    VerifyConfig,
+    _is_verifier_error,
     apply_verification,
+    build_claims_from_answer,
     build_verified_check_hook,
     load_verify_config,
+    make_llm_judge,
     make_toolkit_passage_lookup,
 )
 from labellens.tools.adapters import DEFAULT_AGENT_CONFIG_PATH, build_agent_tools
 from labellens.tools.labels import LabelToolkit
+from labellens.verify.verifier import VerificationResult, verify_answer
 
 _BRACKET_GROUP_RE = re.compile(r"[\[【]\s*([^\[\]【】\n]+?)\s*[\]】]")
 _BRACKET_TRAILING_CITE_RE = re.compile(r"[ \t]*[\[【][^\[\]【】\n]+[\]】]")
 _CITATION_LIKE_RE = re.compile(
     r"^(?:\d+|[A-Za-z0-9]+[-_:][A-Za-z0-9:._-]+|[A-Za-z]{1,12}\d+|\d+[A-Za-z]+)$"
 )
+PREMISE_CHECK_STATUSES = frozenset({"contradicted", "supported", "not_found", "none"})
+_RATE_LIMIT_MARKERS = (
+    "rate limit",
+    "rate_limit",
+    "too many requests",
+    "429",
+    "per day",
+    "per minute",
+    "tokens per day",
+    "requests per day",
+)
+
+
+@dataclass(frozen=True)
+class PremiseCheckConfig:
+    enabled: bool
+    model: str
+    max_tokens: int
+    temperature: float
+    reasoning_effort: str
+    system_prompt: str
+    user_prompt_template: str
+
+
+@dataclass(frozen=True)
+class AgentRunOutcome:
+    result: AgentResult
+    removed_claims_count: int
+    verification_attempts: list[VerificationAttempt]
+    judge_tokens: int
+    final_verification: VerificationResult | None
+    premise_check: dict[str, Any]
+    premise_tokens: int = 0
+    raw_result: AgentResult | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +107,7 @@ class AgentServeConfig:
     disclaimer: str
     system_prompt: str
     user_prompt_template: str
+    premise_check: PremiseCheckConfig | None = None
 
 
 def _require_mapping(data: Any, context: str) -> dict[str, Any]:
@@ -116,6 +163,34 @@ def load_agent_config(
         if raw_response_format is not None
         else None
     )
+    premise_cfg: PremiseCheckConfig | None = None
+    if cfg.get("premise_check") is not None:
+        pc_raw = _require_mapping(cfg.get("premise_check"), "agent.premise_check")
+        pc_tpl = _require_str(pc_raw, "user_prompt_template", "agent.premise_check")
+        for placeholder in (
+            "{question}",
+            "{passages}",
+            "{draft_outcome}",
+            "{draft_answer}",
+        ):
+            if placeholder not in pc_tpl:
+                raise ValueError(
+                    f"agent.premise_check.user_prompt_template must contain '{placeholder}'"
+                )
+        premise_cfg = PremiseCheckConfig(
+            enabled=_require_bool(pc_raw, "enabled", "agent.premise_check"),
+            model=_require_str(pc_raw, "model", "agent.premise_check"),
+            max_tokens=_require_positive_int(
+                pc_raw, "max_tokens", "agent.premise_check"
+            ),
+            temperature=_require_float(pc_raw, "temperature", "agent.premise_check"),
+            reasoning_effort=_require_str(
+                pc_raw, "reasoning_effort", "agent.premise_check"
+            ),
+            system_prompt=_require_str(pc_raw, "system_prompt", "agent.premise_check"),
+            user_prompt_template=pc_tpl,
+        )
+
     return AgentServeConfig(
         limits=limits,
         llm_config_path=_require_str(cfg, "llm_config_path", "agent"),
@@ -131,6 +206,7 @@ def load_agent_config(
         disclaimer=_require_str(cfg, "disclaimer", "agent"),
         system_prompt=_require_str(cfg, "system_prompt", "agent"),
         user_prompt_template=_require_str(cfg, "user_prompt_template", "agent"),
+        premise_check=premise_cfg,
     )
 
 
@@ -359,6 +435,496 @@ def _collect_step_chunks(steps: Sequence[AgentStep]) -> dict[str, dict[str, Any]
     return by_id
 
 
+def _is_rate_limit_error(exc: BaseException) -> bool:
+    if isinstance(exc, (DailyRateLimitError, RateLimitExceededError)):
+        return True
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _RATE_LIMIT_MARKERS)
+
+
+def build_premise_check_messages(
+    question: str,
+    retrieved_chunks: Sequence[dict[str, Any]],
+    *,
+    draft_answer: str,
+    draft_outcome: str,
+    config: PremiseCheckConfig,
+) -> list[dict[str, str]]:
+    """Build premise-check prompt messages with XML data isolation."""
+    passage_lines: list[str] = []
+    for item in retrieved_chunks:
+        chunk_id = str(item.get("chunk_id", ""))
+        drug = str(item.get("drug", ""))
+        brand = str(item.get("brand", ""))
+        section = str(item.get("section", ""))
+        text = str(item.get("text", ""))
+        passage_lines.append(
+            f"<passage chunk_id={quoteattr(chunk_id)} drug={quoteattr(drug)} "
+            f"brand={quoteattr(brand)} section={quoteattr(section)}>\n"
+            f"  {escape(text)}\n"
+            "</passage>"
+        )
+    passages_block = "\n".join(passage_lines) if passage_lines else "(none)"
+    user_content = config.user_prompt_template.format(
+        question=escape(question.strip()),
+        draft_outcome=escape(draft_outcome.strip()),
+        draft_answer=escape(draft_answer.strip() or "(none)"),
+        passages=passages_block,
+    )
+    return [
+        {"role": "system", "content": config.system_prompt},
+        {"role": "user", "content": user_content},
+    ]
+
+
+def parse_premise_check(raw_content: str) -> dict[str, Any]:
+    """Parse strict premise-check JSON; raise ValueError or TypeError if invalid."""
+    cleaned = raw_content.strip()
+    if not cleaned:
+        raise ValueError("Premise check returned an empty response")
+
+    fence = re.match(r"^```(?:json)?\s*\n(.*?)\n```$", cleaned, flags=re.DOTALL)
+    if fence:
+        cleaned = fence.group(1).strip()
+
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise TypeError("Premise check response must be a JSON object")
+
+    status = parsed.get("status")
+    if not isinstance(status, str) or status not in PREMISE_CHECK_STATUSES:
+        raise ValueError(
+            f"Invalid premise check status {status!r}; expected one of {sorted(PREMISE_CHECK_STATUSES)}"
+        )
+
+    draft_conflicts = parsed.get("draft_conflicts")
+    if not isinstance(draft_conflicts, bool):
+        raise TypeError("Premise check 'draft_conflicts' must be a boolean")
+
+    raw_correction = parsed.get("correction")
+    if raw_correction is None:
+        correction = ""
+    elif isinstance(raw_correction, str):
+        correction = raw_correction.strip()
+    else:
+        raise TypeError("Premise check 'correction' must be a string or null")
+
+    raw_chunk_id = parsed.get("chunk_id")
+    if raw_chunk_id is None:
+        chunk_id: str | None = None
+    elif isinstance(raw_chunk_id, str):
+        chunk_id = raw_chunk_id.strip() or None
+    else:
+        raise TypeError("Premise check 'chunk_id' must be a string or null")
+
+    return {
+        "status": status,
+        "correction": correction,
+        "chunk_id": chunk_id,
+        "draft_conflicts": draft_conflicts,
+    }
+
+
+def _default_premise_record(
+    *,
+    enabled: bool,
+    model: str | None,
+    check_status: str,
+) -> dict[str, Any]:
+    return {
+        "enabled": enabled,
+        "ran": False,
+        "model": model,
+        "check_status": check_status,
+        "status": None,
+        "chunk_id": None,
+        "correction": "",
+        "draft_conflicts": None,
+        "built_correction": None,
+        "applied": False,
+        "mode": "none",
+        "verification_decision": None,
+        "rejection_reason": None,
+        "tokens": {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        },
+        "cached": False,
+        "seconds": 0.0,
+        "rate_limit_wait_seconds": 0.0,
+    }
+
+
+def _verify_candidate_correction(
+    *,
+    question: str,
+    correction: str,
+    chunk_id: str,
+    candidate_answer: str,
+    candidate_cited_ids: list[str],
+    verify_cfg: VerifyConfig,
+    judge_llm_client: ChatClientProtocol,
+    lookup_passage: Any,
+    attempts: list[VerificationAttempt],
+) -> tuple[VerificationResult, int, int, str | None]:
+    """Run verify_answer on the candidate and return (result, corr_claims, judge_tok, reason)."""
+    corr_claims = build_claims_from_answer(
+        correction,
+        [chunk_id],
+        lookup_passage=lookup_passage,
+    )
+    claims = build_claims_from_answer(
+        candidate_answer,
+        candidate_cited_ids,
+        lookup_passage=lookup_passage,
+    )
+    if not corr_claims or not claims or len(claims) < len(corr_claims):
+        vr = VerificationResult(decision="abstain", reason="no_claims_extracted")
+        return vr, 0, 0, "no_claims_extracted"
+
+    tokens_box: list[int] = []
+    judge = make_llm_judge(verify_cfg, judge_llm_client, on_tokens=tokens_box.append)
+    vr = verify_answer(question, claims, judge, is_retry=True)
+    used_tokens = sum(tokens_box)
+    attempts.append(
+        VerificationAttempt(
+            attempt=len(attempts) + 1,
+            is_retry=True,
+            result=vr,
+            tokens_used=used_tokens,
+        )
+    )
+    if _is_verifier_error(vr.reason):
+        return vr, len(corr_claims), used_tokens, vr.reason
+    if vr.decision != "accept":
+        return vr, len(corr_claims), used_tokens, vr.reason or vr.decision
+    if len(vr.verdicts) != len(claims) or not all(
+        v.supported for v in vr.verdicts[: len(corr_claims)]
+    ):
+        return (
+            vr,
+            len(corr_claims),
+            used_tokens,
+            "correction_claim_unsupported",
+        )
+    return vr, len(corr_claims), used_tokens, None
+
+
+def run_agent_with_premise_check(
+    question: str,
+    *,
+    agent_cfg: AgentServeConfig,
+    llm_client: ChatClientProtocol,
+    tools: AgentTools,
+    toolkit: LabelToolkit | None = None,
+    verify_cfg: VerifyConfig | None = None,
+    use_verifier: bool = True,
+    judge_llm_client: ChatClientProtocol | None = None,
+    premise_llm_client: ChatClientProtocol | None = None,
+    use_premise_check: bool | None = None,
+    lookup_passage: Any = None,
+    choose_action: ActionChooser | None = None,
+) -> AgentRunOutcome:
+    """Run the agent loop, optional verifier, and optional premise-correction check."""
+    resolved_lookup = lookup_passage
+    if resolved_lookup is None and toolkit is not None:
+        resolved_lookup = make_toolkit_passage_lookup(toolkit)
+
+    j_client = judge_llm_client if judge_llm_client is not None else llm_client
+    p_client = premise_llm_client if premise_llm_client is not None else llm_client
+
+    hook = None
+    if use_verifier and verify_cfg is not None:
+        if resolved_lookup is None:
+            raise ValueError(
+                "lookup_passage or toolkit is required when verification is enabled."
+            )
+        hook = build_verified_check_hook(
+            question=question,
+            verify_config=verify_cfg,
+            llm_client=j_client,
+            lookup_passage=resolved_lookup,
+            format_checker=check_answer,
+        )
+
+    raw_result = run_agent(
+        question,
+        choose_action=choose_action or make_choose_action(agent_cfg, llm_client),
+        tools=tools,
+        limits=agent_cfg.limits,
+        check_answer=hook if hook is not None else check_answer,
+    )
+
+    if hook is not None:
+        original_result, original_removed = apply_verification(
+            raw_result, hook.final_result
+        )
+        attempts = list(hook.attempts)
+        judge_tokens = hook.judge_tokens
+        final_verification = hook.final_result
+    else:
+        original_result = raw_result
+        original_removed = 0
+        attempts = []
+        judge_tokens = 0
+        final_verification = None
+
+    premise_cfg = agent_cfg.premise_check
+    if use_premise_check is None:
+        enabled = bool(premise_cfg is not None and premise_cfg.enabled)
+    else:
+        enabled = bool(use_premise_check and premise_cfg is not None)
+
+    if not enabled or premise_cfg is None:
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=_default_premise_record(
+                enabled=False,
+                model=premise_cfg.model if premise_cfg is not None else None,
+                check_status="disabled",
+            ),
+            premise_tokens=0,
+            raw_result=raw_result,
+        )
+
+    eligible_stop = original_result.outcome == "answer" or (
+        original_result.outcome == "refuse"
+        and original_result.stop_reason
+        not in {"medical_advice", "model_error", "tool_error", "verifier_error"}
+    )
+    if not eligible_stop:
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=_default_premise_record(
+                enabled=True,
+                model=premise_cfg.model,
+                check_status=f"skipped_{original_result.stop_reason or original_result.outcome}",
+            ),
+            premise_tokens=0,
+            raw_result=raw_result,
+        )
+
+    step_chunks = _collect_step_chunks(raw_result.steps)
+    if not step_chunks:
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=_default_premise_record(
+                enabled=True,
+                model=premise_cfg.model,
+                check_status="skipped_no_passages",
+            ),
+            premise_tokens=0,
+            raw_result=raw_result,
+        )
+
+    premise_record = _default_premise_record(
+        enabled=True,
+        model=premise_cfg.model,
+        check_status="ok",
+    )
+    premise_record["ran"] = True
+    draft_answer = original_result.answer if original_result.outcome == "answer" else ""
+    messages = build_premise_check_messages(
+        question,
+        list(step_chunks.values()),
+        draft_answer=draft_answer,
+        draft_outcome=original_result.outcome,
+        config=premise_cfg,
+    )
+
+    started = time.perf_counter()
+    try:
+        resp = p_client.chat(
+            messages,
+            model=premise_cfg.model,
+            temperature=premise_cfg.temperature,
+            max_tokens=premise_cfg.max_tokens,
+            reasoning_effort=premise_cfg.reasoning_effort,
+        )
+    except Exception as exc:
+        if _is_rate_limit_error(exc):
+            raise
+        premise_record["check_status"] = "error"
+        premise_record["rejection_reason"] = f"{type(exc).__name__}: {exc}"
+        premise_record["seconds"] = round(max(0.0, time.perf_counter() - started), 4)
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=premise_record,
+            premise_tokens=0,
+            raw_result=raw_result,
+        )
+
+    wall = max(0.0, time.perf_counter() - started)
+    wait_sec = float(getattr(resp, "rate_limit_wait_seconds", 0.0) or 0.0)
+    slept = min(wall, wait_sec) if wait_sec > 0.0 else 0.0
+    premise_tokens = int(resp.total_tokens)
+    premise_record["model"] = resp.model or premise_cfg.model
+    premise_record["cached"] = bool(resp.cached)
+    premise_record["seconds"] = round(max(0.0, wall - slept), 4)
+    premise_record["rate_limit_wait_seconds"] = round(wait_sec, 4)
+    premise_record["tokens"] = {
+        "prompt_tokens": int(resp.prompt_tokens),
+        "completion_tokens": int(resp.completion_tokens),
+        "total_tokens": premise_tokens,
+    }
+
+    try:
+        parsed = parse_premise_check(resp.content)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        premise_record["check_status"] = "invalid"
+        premise_record["rejection_reason"] = f"invalid_premise_reply: {exc}"
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=premise_record,
+            premise_tokens=premise_tokens,
+            raw_result=raw_result,
+        )
+
+    premise_record["status"] = parsed["status"]
+    premise_record["chunk_id"] = parsed["chunk_id"]
+    premise_record["correction"] = parsed["correction"]
+    premise_record["draft_conflicts"] = parsed["draft_conflicts"]
+
+    built = build_correction(parsed, set(step_chunks.keys()))
+    premise_record["built_correction"] = built
+    if built is None:
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=premise_record,
+            premise_tokens=premise_tokens,
+            raw_result=raw_result,
+        )
+
+    chunk_id = str(parsed["chunk_id"])
+    use_alone = (original_result.outcome == "refuse") or bool(parsed["draft_conflicts"])
+    if use_alone:
+        premise_record["mode"] = "correction_alone"
+        candidate_answer = built
+        candidate_cited_ids = [chunk_id]
+    else:
+        premise_record["mode"] = "prepended"
+        candidate_answer = f"{built}\n{original_result.answer.strip()}"
+        candidate_cited_ids = list(
+            dict.fromkeys([chunk_id, *original_result.cited_ids])
+        )
+
+    cit_err = check_answer(candidate_answer, candidate_cited_ids)
+    if cit_err is not None:
+        premise_record["rejection_reason"] = f"citation_check_failed: {cit_err}"
+        return AgentRunOutcome(
+            result=original_result,
+            removed_claims_count=original_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=final_verification,
+            premise_check=premise_record,
+            premise_tokens=premise_tokens,
+            raw_result=raw_result,
+        )
+
+    candidate_result = AgentResult(
+        outcome="answer",
+        answer=candidate_answer,
+        cited_ids=candidate_cited_ids,
+        steps=raw_result.steps,
+        total_tokens=raw_result.total_tokens,
+        stop_reason="answered",
+    )
+
+    if use_verifier and verify_cfg is not None:
+        vr, _, cand_j_tok, fail_reason = _verify_candidate_correction(
+            question=question,
+            correction=built,
+            chunk_id=chunk_id,
+            candidate_answer=candidate_answer,
+            candidate_cited_ids=candidate_cited_ids,
+            verify_cfg=verify_cfg,
+            judge_llm_client=j_client,
+            lookup_passage=resolved_lookup,
+            attempts=attempts,
+        )
+        judge_tokens += cand_j_tok
+        premise_record["verification_decision"] = vr.decision
+        if fail_reason is not None:
+            premise_record["rejection_reason"] = f"correction_unverified: {fail_reason}"
+            return AgentRunOutcome(
+                result=original_result,
+                removed_claims_count=original_removed,
+                verification_attempts=attempts,
+                judge_tokens=judge_tokens,
+                final_verification=final_verification,
+                premise_check=premise_record,
+                premise_tokens=premise_tokens,
+                raw_result=raw_result,
+            )
+
+        verified_result, verified_removed = apply_verification(candidate_result, vr)
+        if (
+            verified_result.outcome != "answer"
+            or chunk_id not in verified_result.cited_ids
+        ):
+            premise_record["rejection_reason"] = "correction_dropped_by_verification"
+            return AgentRunOutcome(
+                result=original_result,
+                removed_claims_count=original_removed,
+                verification_attempts=attempts,
+                judge_tokens=judge_tokens,
+                final_verification=final_verification,
+                premise_check=premise_record,
+                premise_tokens=premise_tokens,
+                raw_result=raw_result,
+            )
+
+        premise_record["applied"] = True
+        return AgentRunOutcome(
+            result=verified_result,
+            removed_claims_count=verified_removed,
+            verification_attempts=attempts,
+            judge_tokens=judge_tokens,
+            final_verification=vr,
+            premise_check=premise_record,
+            premise_tokens=premise_tokens,
+            raw_result=raw_result,
+        )
+
+    premise_record["applied"] = True
+    return AgentRunOutcome(
+        result=candidate_result,
+        removed_claims_count=0,
+        verification_attempts=attempts,
+        judge_tokens=judge_tokens,
+        final_verification=final_verification,
+        premise_check=premise_record,
+        premise_tokens=premise_tokens,
+        raw_result=raw_result,
+    )
+
+
 def _format_step_line(step: AgentStep) -> str:
     payload = step.payload if isinstance(step.payload, dict) else {}
     obs = step.observation if isinstance(step.observation, dict) else {}
@@ -409,6 +975,8 @@ def format_agent_output(
     removed_claims_count: int = 0,
     judge_tokens: int = 0,
     verification_decision: str | None = None,
+    premise_check: dict[str, Any] | None = None,
+    premise_tokens: int = 0,
 ) -> str:
     """Format the agent answer, cited sources, step trace, and totals."""
     lines: list[str] = [f"Question: {question.strip()}", "", result.answer]
@@ -461,6 +1029,12 @@ def format_agent_output(
     )
     if verification_decision is not None:
         footer += f" | verify={verification_decision} | judge_tokens={judge_tokens}"
+    if premise_check is not None and premise_check.get("enabled"):
+        pc_label = premise_check.get("status") or premise_check.get("check_status")
+        footer += (
+            f" | premise={pc_label} (applied={bool(premise_check.get('applied'))})"
+            f" | premise_tokens={premise_tokens}"
+        )
     footer += "]"
     lines.append(footer)
     return "\n".join(lines)
@@ -592,6 +1166,43 @@ def _serialize_verification(
     }
 
 
+def _serialize_premise_check(
+    premise_check: dict[str, Any] | None,
+    *,
+    redact_free_text: bool,
+    toolkit: LabelToolkit | None,
+    seen_chunk_ids: set[str],
+) -> dict[str, Any] | None:
+    if premise_check is None:
+        return None
+    if not redact_free_text:
+        return dict(premise_check)
+    chunk_id = premise_check.get("chunk_id")
+    safe_chunk_id: str | None = None
+    if isinstance(chunk_id, str) and (
+        (toolkit is not None and toolkit.get_chunk(chunk_id) is not None)
+        or chunk_id in seen_chunk_ids
+    ):
+        safe_chunk_id = chunk_id
+    out: dict[str, Any] = {
+        "enabled": bool(premise_check.get("enabled")),
+        "ran": bool(premise_check.get("ran")),
+        "model": premise_check.get("model"),
+        "check_status": premise_check.get("check_status"),
+        "status": premise_check.get("status"),
+        "chunk_id": safe_chunk_id,
+        "draft_conflicts": premise_check.get("draft_conflicts"),
+        "applied": bool(premise_check.get("applied")),
+        "mode": premise_check.get("mode", "none"),
+        "verification_decision": premise_check.get("verification_decision"),
+        "tokens": premise_check.get("tokens"),
+        "cached": bool(premise_check.get("cached", False)),
+        "seconds": premise_check.get("seconds", 0.0),
+        "rate_limit_wait_seconds": premise_check.get("rate_limit_wait_seconds", 0.0),
+    }
+    return out
+
+
 def build_trace_record(
     question: str,
     result: AgentResult,
@@ -604,6 +1215,7 @@ def build_trace_record(
     verification_attempts: Sequence[VerificationAttempt] = (),
     judge_tokens: int = 0,
     verify_enabled: bool = True,
+    premise_check: dict[str, Any] | None = None,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> dict[str, Any]:
@@ -661,6 +1273,13 @@ def build_trace_record(
         "model": model,
         "time": ts,
     }
+    if premise_check is not None:
+        payload["premise_check"] = _serialize_premise_check(
+            premise_check,
+            redact_free_text=redact_free_text,
+            toolkit=toolkit,
+            seen_chunk_ids=seen_chunk_ids if redact_free_text else set(),
+        )
     if duration_seconds is not None:
         payload["duration_seconds"] = round(duration_seconds, 3)
     return payload
@@ -679,6 +1298,7 @@ def save_agent_trace(
     verification_attempts: Sequence[VerificationAttempt] = (),
     judge_tokens: int = 0,
     verify_enabled: bool = True,
+    premise_check: dict[str, Any] | None = None,
     timestamp: str | None = None,
     duration_seconds: float | None = None,
 ) -> Path:
@@ -696,6 +1316,7 @@ def save_agent_trace(
         verification_attempts=verification_attempts,
         judge_tokens=judge_tokens,
         verify_enabled=verify_enabled,
+        premise_check=premise_check,
         timestamp=ts,
         duration_seconds=duration_seconds,
     )
@@ -756,40 +1377,31 @@ def main(argv: list[str] | None = None) -> int:
     tools = build_agent_tools(config_path=tools_cfg_path, toolkit=toolkit)
 
     verify_enabled = not args.no_verify
-    hook = None
-    if verify_enabled:
-        verify_cfg = load_verify_config(Path(agent_cfg.verify_config_path))
-        hook = build_verified_check_hook(
-            question=question,
-            verify_config=verify_cfg,
-            llm_client=llm_client,
-            lookup_passage=make_toolkit_passage_lookup(toolkit),
-            format_checker=check_answer,
-        )
+    verify_cfg = (
+        load_verify_config(Path(agent_cfg.verify_config_path))
+        if verify_enabled
+        else None
+    )
 
     started = time.perf_counter()
-    raw_result = run_agent(
+    outcome = run_agent_with_premise_check(
         question,
-        choose_action=make_choose_action(agent_cfg, llm_client),
+        agent_cfg=agent_cfg,
+        llm_client=llm_client,
         tools=tools,
-        limits=agent_cfg.limits,
-        check_answer=hook if hook is not None else check_answer,
+        toolkit=toolkit,
+        verify_cfg=verify_cfg,
+        use_verifier=verify_enabled,
     )
     elapsed = time.perf_counter() - started
 
-    if hook is not None:
-        result, removed_count = apply_verification(raw_result, hook.final_result)
-        attempts = hook.attempts
-        judge_tokens = hook.judge_tokens
-        verification_decision = (
-            hook.final_result.decision if hook.final_result else None
-        )
-    else:
-        result = raw_result
-        removed_count = 0
-        attempts = []
-        judge_tokens = 0
-        verification_decision = None
+    result = outcome.result
+    removed_count = outcome.removed_claims_count
+    attempts = outcome.verification_attempts
+    judge_tokens = outcome.judge_tokens
+    verification_decision = (
+        outcome.final_verification.decision if outcome.final_verification else None
+    )
 
     trace_path = save_agent_trace(
         question,
@@ -801,6 +1413,7 @@ def main(argv: list[str] | None = None) -> int:
         verification_attempts=attempts,
         judge_tokens=judge_tokens,
         verify_enabled=verify_enabled,
+        premise_check=outcome.premise_check,
         duration_seconds=elapsed,
     )
     print(
@@ -813,6 +1426,8 @@ def main(argv: list[str] | None = None) -> int:
             removed_claims_count=removed_count,
             judge_tokens=judge_tokens,
             verification_decision=verification_decision,
+            premise_check=outcome.premise_check,
+            premise_tokens=outcome.premise_tokens,
         )
     )
     print(f"[trace={trace_path}]")

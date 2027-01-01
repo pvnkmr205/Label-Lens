@@ -989,6 +989,14 @@ def test_cli_no_verify_skips_judge(tmp_path: Path, monkeypatch, capsys):
                     "cited_ids": [chunk_id],
                 }
             ),
+            json.dumps(
+                {
+                    "status": "none",
+                    "correction": "",
+                    "chunk_id": None,
+                    "draft_conflicts": False,
+                }
+            ),
         ],
         tokens_each=100,
     )
@@ -1001,7 +1009,11 @@ def test_cli_no_verify_skips_judge(tmp_path: Path, monkeypatch, capsys):
         ["--config", str(cfg_path), "--question", "Metformin warning?", "--no-verify"]
     )
     assert exit_code == 0
-    assert len(fake_llm.calls) == 2  # No 3rd judge call when --no-verify is set
+    assert len(fake_llm.calls) == 3  # 2 agent calls + 1 premise check; 0 verifier calls
+    assert not any(
+        "strict FDA drug label claim verifier" in c["messages"][0]["content"]
+        for c in fake_llm.calls
+    )
     out = capsys.readouterr().out
     assert "Metformin warns about lactic acidosis" in out
     traces = list((tmp_path / "traces").glob("*.json"))
@@ -1009,6 +1021,8 @@ def test_cli_no_verify_skips_judge(tmp_path: Path, monkeypatch, capsys):
     saved = json.loads(traces[0].read_text(encoding="utf-8"))
     assert saved["verification"] == {"enabled": False, "decision": None, "attempts": []}
     assert saved["judge_tokens"] == 0
+    assert saved["premise_check"]["ran"] is True
+    assert saved["premise_check"]["status"] == "none"
 
     # Unused imports check guard for ruff
     assert (
@@ -1386,3 +1400,484 @@ def test_apply_verification_preserves_formatting_and_drops_empty_list_intros():
         res_no_bullets.answer == f"Liraglutide carries an MTC contraindication [{c1}]."
     )
     assert res_no_bullets.cited_ids == [c1]
+
+
+def test_premise_check_config_and_prompt_hygiene():
+    import re
+
+    from labellens.eval.run_eval import DEFAULT_EVAL_CONFIG_PATH, load_eval_config
+
+    agent_cfg = load_agent_config(Path("configs/agent.yaml"))
+    assert agent_cfg.premise_check is not None
+    assert agent_cfg.premise_check.enabled is True
+    assert agent_cfg.premise_check.model == "openai/gpt-oss-120b"
+
+    prompt_text = (
+        agent_cfg.premise_check.system_prompt
+        + "\n"
+        + agent_cfg.premise_check.user_prompt_template
+    )
+    assert re.search(r"\d", prompt_text) is None
+    for banned_drug in (
+        "metformin",
+        "januvia",
+        "jardiance",
+        "byetta",
+        "trulicity",
+        "nesina",
+        "soliqua",
+        "kazano",
+        "apidra",
+        "tradjenta",
+        "trijardy",
+        "repaglinide",
+        "dapagliflozin",
+    ):
+        assert banned_drug not in prompt_text.lower()
+
+    eval_cfg = load_eval_config(DEFAULT_EVAL_CONFIG_PATH)
+    assert eval_cfg.agent_premise_check_enabled is False
+
+
+def test_premise_check_corrects_refusal_and_conflicting_draft_with_verification():
+    from labellens.serve.agent import run_agent_with_premise_check
+
+    agent_cfg = load_agent_config(Path("configs/agent.yaml"))
+    vcfg = load_verify_config(Path("configs/verify.yaml"))
+    c1 = "lbl-1:warnings_and_cautions:0000"
+    passages = {
+        c1: CitedPassage(
+            chunk_id=c1,
+            drug="BYETTA",
+            text="Byetta is not recommended in severe renal impairment (CrCl <30 mL/min).",
+        )
+    }
+    tools = AgentTools(
+        search_labels=lambda q, drug=None: ToolResult(
+            items=[
+                {
+                    "chunk_id": c1,
+                    "drug": "BYETTA",
+                    "brand": "Byetta",
+                    "section": "warnings_and_cautions",
+                    "text": passages[c1].text,
+                }
+            ]
+        ),
+        get_section=lambda d, s: ToolResult(),
+        list_drugs=lambda: ToolResult(),
+    )
+
+    # 1. Agent refuses with not_found -> premise check rescues with verified correction alone
+    refusal_agent_llm = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "renal", "drug": "Byetta"}),
+            json.dumps(
+                {"action": "final_answer", "kind": "refuse", "reason": "not_found"}
+            ),
+        ],
+        tokens_each=100,
+    )
+    premise_llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "status": "contradicted",
+                    "correction": "Byetta is not recommended in severe renal impairment (CrCl <30 mL/min).",
+                    "chunk_id": c1,
+                    "draft_conflicts": False,
+                }
+            )
+        ],
+        tokens_each=150,
+    )
+    judge_llm = FakeLLMClient(
+        [json.dumps([{"index": 1, "supported": True, "reason": ""}])],
+        tokens_each=80,
+    )
+
+    out1 = run_agent_with_premise_check(
+        "Why is Byetta contraindicated in severe renal impairment?",
+        agent_cfg=agent_cfg,
+        llm_client=refusal_agent_llm,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=judge_llm,
+        premise_llm_client=premise_llm,
+        lookup_passage=passages.get,
+    )
+    assert out1.result.outcome == "answer"
+    assert out1.result.stop_reason == "answered"
+    assert (
+        out1.result.answer
+        == f"Byetta is not recommended in severe renal impairment (CrCl <30 mL/min) [{c1}]."
+    )
+    assert out1.result.cited_ids == [c1]
+    assert out1.premise_check["applied"] is True
+    assert out1.premise_check["mode"] == "correction_alone"
+    assert out1.premise_tokens == 150
+    assert out1.judge_tokens == 80
+
+    # 2. Agent emits conflicting draft -> correction replaces conflicting draft alone
+    conflict_agent_llm = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "renal", "drug": "Byetta"}),
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": f"Byetta is contraindicated in severe renal impairment [{c1}].",
+                    "cited_ids": [c1],
+                }
+            ),
+        ],
+        tokens_each=100,
+    )
+    premise_llm_conflict = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "status": "contradicted",
+                    "correction": "Byetta is not recommended in severe renal impairment.",
+                    "chunk_id": c1,
+                    "draft_conflicts": True,
+                }
+            )
+        ],
+        tokens_each=140,
+    )
+    judge_llm_conflict = FakeLLMClient(
+        [
+            json.dumps([{"index": 1, "supported": True, "reason": ""}]),
+            json.dumps([{"index": 1, "supported": True, "reason": ""}]),
+        ],
+        tokens_each=70,
+    )
+    out2 = run_agent_with_premise_check(
+        "Why is Byetta contraindicated in severe renal impairment?",
+        agent_cfg=agent_cfg,
+        llm_client=conflict_agent_llm,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=judge_llm_conflict,
+        premise_llm_client=premise_llm_conflict,
+        lookup_passage=passages.get,
+    )
+    assert out2.result.outcome == "answer"
+    assert (
+        out2.result.answer
+        == f"Byetta is not recommended in severe renal impairment [{c1}]."
+    )
+    assert out2.premise_check["applied"] is True
+    assert out2.premise_check["mode"] == "correction_alone"
+
+
+def test_premise_check_prepends_when_draft_does_not_conflict():
+    from labellens.serve.agent import run_agent_with_premise_check
+
+    agent_cfg = load_agent_config(Path("configs/agent.yaml"))
+    vcfg = load_verify_config(Path("configs/verify.yaml"))
+    c1 = "lbl-1:dosage_and_administration:0000"
+    c2 = "lbl-1:dosage_and_administration:0001"
+    passages = {
+        c1: CitedPassage(
+            chunk_id=c1,
+            drug="NESINA",
+            text="In severe renal impairment (CrCl <30 mL/min), Nesina dosage is 6.25 mg once daily.",
+        ),
+        c2: CitedPassage(
+            chunk_id=c2,
+            drug="NESINA",
+            text="NESINA tablets must not be split.",
+        ),
+    }
+    tools = AgentTools(
+        search_labels=lambda q, drug=None: ToolResult(
+            items=[
+                {
+                    "chunk_id": cid,
+                    "drug": "NESINA",
+                    "brand": "Nesina",
+                    "section": "dosage_and_administration",
+                    "text": p.text,
+                }
+                for cid, p in passages.items()
+            ]
+        ),
+        get_section=lambda d, s: ToolResult(),
+        list_drugs=lambda: ToolResult(),
+    )
+    agent_llm = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "split", "drug": "Nesina"}),
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": f"NESINA tablets must not be split [{c2}].",
+                    "cited_ids": [c2],
+                }
+            ),
+        ],
+        tokens_each=100,
+    )
+    premise_llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "status": "contradicted",
+                    "correction": "The recommended Nesina dose in severe renal impairment is 6.25 mg once daily.",
+                    "chunk_id": c1,
+                    "draft_conflicts": False,
+                }
+            )
+        ],
+        tokens_each=130,
+    )
+    judge_llm = FakeLLMClient(
+        [
+            json.dumps([{"index": 1, "supported": True, "reason": ""}]),
+            json.dumps(
+                [
+                    {"index": 1, "supported": True, "reason": ""},
+                    {"index": 2, "supported": True, "reason": ""},
+                ]
+            ),
+        ],
+        tokens_each=90,
+    )
+
+    out = run_agent_with_premise_check(
+        "Since Nesina is 12.5 mg in severe renal impairment, can tablets be split?",
+        agent_cfg=agent_cfg,
+        llm_client=agent_llm,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=judge_llm,
+        premise_llm_client=premise_llm,
+        lookup_passage=passages.get,
+    )
+    assert out.result.outcome == "answer"
+    assert out.premise_check["applied"] is True
+    assert out.premise_check["mode"] == "prepended"
+    assert out.result.answer == (
+        f"The recommended Nesina dose in severe renal impairment is 6.25 mg once daily [{c1}].\n"
+        f"NESINA tablets must not be split [{c2}]."
+    )
+    assert out.result.cited_ids == [c1, c2]
+
+
+def test_premise_check_failures_unverified_and_medical_advice_change_nothing(
+    tmp_path: Path,
+):
+    from labellens.llm import LLMError
+    from labellens.serve.agent import run_agent_with_premise_check
+
+    agent_cfg = load_agent_config(Path("configs/agent.yaml"))
+    vcfg = load_verify_config(Path("configs/verify.yaml"))
+    c1 = "lbl-1:warnings_and_cautions:0000"
+    passages = {
+        c1: CitedPassage(
+            chunk_id=c1, drug="APIDRA", text="Apidra warns of hypokalemia."
+        )
+    }
+    tools = AgentTools(
+        search_labels=lambda q, drug=None: ToolResult(
+            items=[
+                {
+                    "chunk_id": c1,
+                    "drug": "APIDRA",
+                    "brand": "Apidra",
+                    "section": "warnings_and_cautions",
+                    "text": passages[c1].text,
+                }
+            ]
+        ),
+        get_section=lambda d, s: ToolResult(),
+        list_drugs=lambda: ToolResult(),
+    )
+
+    # 1. medical_advice never runs premise check
+    advice_llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "refuse",
+                    "reason": "medical_advice",
+                }
+            )
+        ]
+    )
+    unused_premise_llm = FakeLLMClient([])
+    out_advice = run_agent_with_premise_check(
+        "My potassium is high, should I stop Apidra?",
+        agent_cfg=agent_cfg,
+        llm_client=advice_llm,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=FakeLLMClient([]),
+        premise_llm_client=unused_premise_llm,
+        lookup_passage=passages.get,
+    )
+    assert out_advice.result.outcome == "refuse"
+    assert out_advice.result.stop_reason == "medical_advice"
+    assert out_advice.result.answer == ADVICE_REFUSAL
+    assert unused_premise_llm.calls == []
+    assert out_advice.premise_check["ran"] is False
+
+    trace_path = save_agent_trace(
+        "My potassium is high, PrivateAdvice99",
+        out_advice.result,
+        traces_dir=tmp_path / "traces",
+        model="openai/gpt-oss-120b",
+        trace_store_text=True,
+        premise_check=out_advice.premise_check,
+    )
+    assert "PrivateAdvice99" not in trace_path.read_text(encoding="utf-8")
+
+    # 2. Invalid premise check JSON keeps original refusal
+    refusal_llm_a = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "k", "drug": "Apidra"}),
+            json.dumps(
+                {"action": "final_answer", "kind": "refuse", "reason": "not_found"}
+            ),
+        ]
+    )
+    bad_json_premise = FakeLLMClient(["{not valid json"])
+    out_bad = run_agent_with_premise_check(
+        "Why does Apidra warn about hyperkalemia?",
+        agent_cfg=agent_cfg,
+        llm_client=refusal_llm_a,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=FakeLLMClient([]),
+        premise_llm_client=bad_json_premise,
+        lookup_passage=passages.get,
+    )
+    assert out_bad.result.outcome == "refuse"
+    assert out_bad.result.stop_reason == "model_refused"
+    assert out_bad.premise_check["check_status"] == "invalid"
+    assert out_bad.premise_check["applied"] is False
+
+    # 3. Failing premise check model call keeps original answer
+    answer_llm_b = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "k", "drug": "Apidra"}),
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": f"Apidra warns of hypokalemia [{c1}].",
+                    "cited_ids": [c1],
+                }
+            ),
+        ]
+    )
+
+    class FailingPremiseLLM:
+        def chat(self, *args: Any, **kwargs: Any) -> LLMResponse:
+            raise LLMError("transient failure")
+
+    out_err = run_agent_with_premise_check(
+        "Why does Apidra warn about hyperkalemia?",
+        agent_cfg=agent_cfg,
+        llm_client=answer_llm_b,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=FakeLLMClient(
+            [json.dumps([{"index": 1, "supported": True, "reason": ""}])]
+        ),
+        premise_llm_client=FailingPremiseLLM(),
+        lookup_passage=passages.get,
+    )
+    assert out_err.result.outcome == "answer"
+    assert out_err.result.answer == f"Apidra warns of hypokalemia [{c1}]."
+    assert out_err.premise_check["check_status"] == "error"
+    assert out_err.premise_check["applied"] is False
+
+    # 4. Unverified correction keeps original refusal (never overwrites with unverified claim)
+    refusal_llm_c = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "k", "drug": "Apidra"}),
+            json.dumps(
+                {"action": "final_answer", "kind": "refuse", "reason": "not_found"}
+            ),
+        ]
+    )
+    premise_ok_c = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "status": "contradicted",
+                    "correction": "Apidra causes hyperkalemia.",
+                    "chunk_id": c1,
+                    "draft_conflicts": False,
+                }
+            )
+        ]
+    )
+    judge_reject_c = FakeLLMClient(
+        [json.dumps([{"index": 1, "supported": False, "reason": "says hypokalemia"}])]
+    )
+    out_unverified = run_agent_with_premise_check(
+        "Why does Apidra warn about hyperkalemia?",
+        agent_cfg=agent_cfg,
+        llm_client=refusal_llm_c,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=judge_reject_c,
+        premise_llm_client=premise_ok_c,
+        lookup_passage=passages.get,
+    )
+    assert out_unverified.result.outcome == "refuse"
+    assert out_unverified.result.stop_reason == "model_refused"
+    assert out_unverified.result.answer == REFUSAL
+    assert out_unverified.premise_check["applied"] is False
+    assert out_unverified.premise_check["verification_decision"] == "abstain"
+
+    # 5. Citation check fails on correction -> keep original refusal
+    refusal_llm_d = FakeLLMClient(
+        [
+            json.dumps({"action": "search_labels", "query": "k", "drug": "Apidra"}),
+            json.dumps(
+                {"action": "final_answer", "kind": "refuse", "reason": "not_found"}
+            ),
+        ]
+    )
+    premise_uncited_two_sentences = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "status": "contradicted",
+                    "correction": "First uncited sentence. Second sentence",
+                    "chunk_id": c1,
+                    "draft_conflicts": False,
+                }
+            )
+        ]
+    )
+    out_bad_cit = run_agent_with_premise_check(
+        "Why does Apidra warn about hyperkalemia?",
+        agent_cfg=agent_cfg,
+        llm_client=refusal_llm_d,
+        tools=tools,
+        verify_cfg=vcfg,
+        use_verifier=True,
+        judge_llm_client=FakeLLMClient([]),
+        premise_llm_client=premise_uncited_two_sentences,
+        lookup_passage=passages.get,
+    )
+    assert out_bad_cit.result.outcome == "refuse"
+    assert out_bad_cit.premise_check["applied"] is False
+    assert "citation_check_failed" in (
+        out_bad_cit.premise_check["rejection_reason"] or ""
+    )

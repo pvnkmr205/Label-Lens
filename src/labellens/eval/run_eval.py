@@ -16,7 +16,7 @@ from xml.sax.saxutils import escape
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from labellens.agent.loop import AgentStep, run_agent
+from labellens.agent.loop import AgentStep
 from labellens.index.search import load_retriever
 from labellens.llm import (
     DailyRateLimitError,
@@ -28,9 +28,8 @@ from labellens.llm import (
 )
 from labellens.serve.agent import (
     _collect_step_chunks,
-    check_answer,
     load_agent_config,
-    make_choose_action,
+    run_agent_with_premise_check,
 )
 from labellens.serve.ask import (
     AskConfig,
@@ -40,12 +39,7 @@ from labellens.serve.ask import (
     load_ask_config,
     resolve_chunk_source_details,
 )
-from labellens.serve.verifier import (
-    apply_verification,
-    build_verified_check_hook,
-    load_verify_config,
-    make_toolkit_passage_lookup,
-)
+from labellens.serve.verifier import load_verify_config
 from labellens.tools.adapters import build_agent_tools
 from labellens.tools.labels import LabelToolkit
 
@@ -99,6 +93,7 @@ class EvalConfig:
     tools_config_path: str
     verify_config_path: str
     variant_a: VariantAConfig
+    agent_premise_check_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +219,13 @@ def _require_positive_int(mapping: dict[str, Any], key: str, context: str) -> in
     return value
 
 
+def _require_bool(mapping: dict[str, Any], key: str, context: str) -> bool:
+    value = mapping.get(key)
+    if not isinstance(value, bool):
+        raise TypeError(f"Expected boolean for '{key}' in {context}")
+    return value
+
+
 def _require_float(mapping: dict[str, Any], key: str, context: str) -> float:
     value = mapping.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -330,6 +332,11 @@ def load_eval_config(path: Path = DEFAULT_EVAL_CONFIG_PATH) -> EvalConfig:
         tools_config_path=_require_str(cfg, "tools_config_path", "eval"),
         verify_config_path=_require_str(cfg, "verify_config_path", "eval"),
         variant_a=variant_a,
+        agent_premise_check_enabled=(
+            _require_bool(cfg, "agent_premise_check_enabled", "eval")
+            if "agent_premise_check_enabled" in cfg
+            else False
+        ),
     )
 
 
@@ -589,44 +596,47 @@ def _run_variant_agent(
     tools: Any,
     llm_client: EvalTrackingClient,
     use_verifier: bool,
+    use_premise_check: bool = False,
 ) -> dict[str, Any] | None:
-    hook = None
-    if use_verifier:
-        hook = build_verified_check_hook(
-            question=question.question,
-            verify_config=verify_cfg,
-            llm_client=llm_client.for_role("judge"),
-            lookup_passage=make_toolkit_passage_lookup(toolkit),
-            format_checker=check_answer,
-        )
-
-    raw_result = run_agent(
+    run_outcome = run_agent_with_premise_check(
         question.question,
-        choose_action=make_choose_action(agent_cfg, llm_client),
+        agent_cfg=agent_cfg,
+        llm_client=llm_client,
         tools=tools,
-        limits=agent_cfg.limits,
-        check_answer=hook if hook is not None else check_answer,
+        toolkit=toolkit,
+        verify_cfg=verify_cfg,
+        use_verifier=use_verifier,
+        judge_llm_client=llm_client.for_role("judge"),
+        premise_llm_client=llm_client.for_role("premise_check"),
+        use_premise_check=use_premise_check,
     )
     if llm_client.rate_limit_error is not None:
         return None
 
+    final_result = run_outcome.result
+    raw_steps = (
+        run_outcome.raw_result.steps
+        if run_outcome.raw_result is not None
+        else final_result.steps
+    )
+
     verifier_result: dict[str, Any] | None = None
-    if hook is not None:
-        final_result, removed_count = apply_verification(raw_result, hook.final_result)
+    if use_verifier:
         judge_calls = [c for c in llm_client.calls if c.role == "judge"]
         judge_seconds = round(sum(c.latency_seconds for c in judge_calls), 4)
         judge_wait = round(sum(c.rate_limit_wait_seconds for c in judge_calls), 4)
-        if hook.final_result is not None:
+        final_v = run_outcome.final_verification
+        if final_v is not None:
             verifier_result = {
-                "decision": hook.final_result.decision,
-                "reason": hook.final_result.reason,
-                "removed_claims_count": removed_count,
-                "kept_sentences": list(hook.final_result.kept_sentences),
+                "decision": final_v.decision,
+                "reason": final_v.reason,
+                "removed_claims_count": run_outcome.removed_claims_count,
+                "kept_sentences": list(final_v.kept_sentences),
                 "verdicts": [
                     {"supported": v.supported, "reason": v.reason}
-                    for v in hook.final_result.verdicts
+                    for v in final_v.verdicts
                 ],
-                "attempt_count": len(hook.attempts),
+                "attempt_count": len(run_outcome.verification_attempts),
                 "seconds": judge_seconds,
                 "rate_limit_wait_seconds": judge_wait,
             }
@@ -637,12 +647,10 @@ def _run_variant_agent(
                 "removed_claims_count": 0,
                 "kept_sentences": [],
                 "verdicts": [],
-                "attempt_count": 0,
+                "attempt_count": len(run_outcome.verification_attempts),
                 "seconds": judge_seconds,
                 "rate_limit_wait_seconds": judge_wait,
             }
-    else:
-        final_result = raw_result
 
     if final_result.cited_ids:
         step_chunks = _collect_step_chunks(final_result.steps)
@@ -657,13 +665,15 @@ def _run_variant_agent(
     out: dict[str, Any] = {
         "answer": final_result.answer,
         "cited_ids": list(final_result.cited_ids),
-        "retrieved_ids": _collect_agent_retrieved_ids(raw_result.steps),
+        "retrieved_ids": _collect_agent_retrieved_ids(raw_steps),
         "outcome": final_result.outcome,
         "stop_reason": final_result.stop_reason,
         "verifier_result": verifier_result,
-        "steps": _summarize_agent_steps(raw_result.steps),
+        "steps": _summarize_agent_steps(raw_steps),
     }
-    if hook is not None:
+    if use_premise_check:
+        out["premise_check"] = run_outcome.premise_check
+    if use_verifier:
         judge_calls = [c for c in llm_client.calls if c.role == "judge"]
         out["verifier_seconds"] = round(sum(c.latency_seconds for c in judge_calls), 4)
         out["verifier_rate_limit_wait_seconds"] = round(
@@ -1088,6 +1098,7 @@ def run_eval(
                         tools=tools,
                         llm_client=tracker,
                         use_verifier=(variant == "F"),
+                        use_premise_check=config.agent_premise_check_enabled,
                     )
                 else:
                     raise ValueError(f"Unsupported variant: {variant!r}")

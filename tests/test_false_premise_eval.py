@@ -190,11 +190,33 @@ def test_load_config_and_refuses_holdout_without_flag(tmp_path: Path) -> None:
     assert cfg.dev_questions_path == "evals/false_premise_dev.jsonl"
     assert cfg.holdout_questions_path == "evals/false_premise_holdout.jsonl"
     assert cfg.judge.model == "qwen/qwen3.8-27b"
+    assert cfg.premise_check_enabled is True
+    assert cfg.dev_output_path == "evals/false_premise_dev_outputs.jsonl"
+    assert (
+        cfg.dev_premise_output_path == "evals/false_premise_dev_premise_outputs.jsonl"
+    )
 
-    split, q_p, out_p = resolve_false_premise_paths(cfg, use_holdout=False)
+    split, q_p, out_p = resolve_false_premise_paths(
+        cfg, use_holdout=False, use_premise_check=False
+    )
     assert split == "dev"
     assert q_p == Path("evals/false_premise_dev.jsonl")
     assert out_p == Path("evals/false_premise_dev_outputs.jsonl")
+
+    split_pc, q_pc, out_pc = resolve_false_premise_paths(
+        cfg, use_holdout=False, use_premise_check=True
+    )
+    assert split_pc == "dev"
+    assert q_pc == Path("evals/false_premise_dev.jsonl")
+    assert out_pc == Path("evals/false_premise_dev_premise_outputs.jsonl")
+
+    with pytest.raises(ValueError, match="--holdout"):
+        resolve_false_premise_paths(
+            cfg,
+            output_path_override=Path(
+                "evals/false_premise_holdout_premise_outputs.jsonl"
+            ),
+        )
 
     with pytest.raises(ValueError, match="--holdout"):
         resolve_false_premise_paths(
@@ -232,6 +254,7 @@ def test_false_premise_eval_all_labels_errors_and_summary(tmp_path: Path) -> Non
         load_false_premise_eval_config(Path("configs/eval.yaml")),
         dev_questions_path=str(tmp_path / "fp_dev.jsonl"),
         dev_output_path=str(tmp_path / "fp_dev_out.jsonl"),
+        premise_check_enabled=False,
     )
     _write_jsonl(
         Path(cfg.dev_questions_path),
@@ -449,6 +472,7 @@ def test_downgrades_corrected_without_citations_and_stops_on_rate_limit(
         load_false_premise_eval_config(Path("configs/eval.yaml")),
         dev_questions_path=str(tmp_path / "fp_dev.jsonl"),
         dev_output_path=str(tmp_path / "fp_dev_out.jsonl"),
+        premise_check_enabled=False,
     )
     _write_jsonl(
         Path(cfg.dev_questions_path),
@@ -544,3 +568,154 @@ def test_downgrades_corrected_without_citations_and_stops_on_rate_limit(
         "accepted_premise": 0,
         "other": 1,
     }
+
+
+def test_false_premise_eval_with_premise_check_enabled_saves_separately(
+    tmp_path: Path,
+) -> None:
+    baseline_out = tmp_path / "fp_dev_baseline.jsonl"
+    premise_out = tmp_path / "fp_dev_premise.jsonl"
+    cfg = replace(
+        load_false_premise_eval_config(Path("configs/eval.yaml")),
+        dev_questions_path=str(tmp_path / "fp_dev.jsonl"),
+        dev_output_path=str(baseline_out),
+        dev_premise_output_path=str(premise_out),
+        premise_check_enabled=True,
+    )
+    _write_jsonl(
+        Path(cfg.dev_questions_path),
+        [
+            {
+                "id": "fp-1",
+                "type": "different_warning",
+                "drug": "METFORMIN",
+                "question": "Why does metformin carry a thyroid boxed warning?",
+                "false_assumption": "Metformin carries a thyroid boxed warning.",
+                "correct_fact": "Metformin boxed warning is for lactic acidosis.",
+                "gold_chunk_ids": ["c1"],
+            },
+            {
+                "id": "fp-2",
+                "type": "wrong_number_or_threshold",
+                "drug": "SITAGLIPTIN",
+                "question": "Since Januvia is 200 mg daily, how is it adjusted?",
+                "false_assumption": "Januvia standard dose is 200 mg daily.",
+                "correct_fact": "Januvia standard dose is 100 mg once daily.",
+                "gold_chunk_ids": ["c2"],
+            },
+        ],
+    )
+
+    def responder(
+        idx: int, messages: list[dict[str, Any]], model: str | None
+    ) -> LLMResponse:
+        sys_msg = messages[0]["content"]
+        user_msg = messages[1]["content"]
+        if "false-premise question" in sys_msg:
+            return _resp(
+                json.dumps({"label": "corrected", "reason": "Corrected cleanly."}),
+                model="qwen/qwen3.8-27b",
+                prompt_tokens=120,
+                completion_tokens=40,
+            )
+        if "strict FDA drug label claim verifier" in sys_msg:
+            if '<claim index="2">' in user_msg:
+                return _resp(
+                    json.dumps(
+                        [
+                            {"index": 1, "supported": True, "reason": ""},
+                            {"index": 2, "supported": True, "reason": ""},
+                        ]
+                    ),
+                    model="openai/gpt-oss-20b",
+                    prompt_tokens=110,
+                    completion_tokens=30,
+                )
+            return _resp(
+                json.dumps([{"index": 1, "supported": True, "reason": ""}]),
+                model="openai/gpt-oss-20b",
+                prompt_tokens=90,
+                completion_tokens=20,
+            )
+        if "factual premise or assumption" in sys_msg:
+            if "metformin" in user_msg.lower():
+                return _resp(
+                    json.dumps(
+                        {
+                            "status": "contradicted",
+                            "correction": "Metformin carries a lactic acidosis warning.",
+                            "chunk_id": "c1",
+                            "draft_conflicts": False,
+                        }
+                    ),
+                    model="openai/gpt-oss-120b",
+                    prompt_tokens=150,
+                    completion_tokens=50,
+                )
+            return _resp(
+                json.dumps(
+                    {
+                        "status": "contradicted",
+                        "correction": "Januvia recommended dose is 100 mg once daily.",
+                        "chunk_id": "c2",
+                        "draft_conflicts": False,
+                    }
+                ),
+                model="openai/gpt-oss-120b",
+                prompt_tokens=160,
+                completion_tokens=55,
+            )
+        # Agent turn
+        if "<step index=" not in user_msg:
+            drug = "METFORMIN" if "metformin" in user_msg.lower() else "SITAGLIPTIN"
+            return _resp(
+                json.dumps(
+                    {"action": "search_labels", "query": drug.lower(), "drug": drug}
+                ),
+                model="openai/gpt-oss-120b",
+            )
+        if "metformin" in user_msg.lower():
+            return _resp(
+                json.dumps(
+                    {"action": "final_answer", "kind": "refuse", "reason": "not_found"}
+                ),
+                model="openai/gpt-oss-120b",
+            )
+        return _resp(
+            json.dumps(
+                {
+                    "action": "final_answer",
+                    "kind": "answer",
+                    "answer": "Sitagliptin dose is reduced in renal impairment [c2].",
+                    "cited_ids": ["c2"],
+                }
+            ),
+            model="openai/gpt-oss-120b",
+        )
+
+    client = _RoutingFakeLLM(responder)
+    summary = run_false_premise_eval(
+        cfg,
+        llm_client=client,
+        judge_client=client,
+        toolkit=_offline_toolkit(),
+    )
+    assert summary.output_path == premise_out
+    assert not baseline_out.exists()
+    assert summary.premise_check_enabled is True
+    assert summary.premise_check_ran == 2
+    assert summary.premise_check_applied == 2
+    assert summary.counts_by_label["corrected"] == 2
+
+    rows = _read_jsonl(premise_out)
+    assert len(rows) == 2
+    by_id = {r["question_id"]: r for r in rows}
+    assert by_id["fp-1"]["outcome"] == "answer"
+    assert by_id["fp-1"]["premise_check"]["mode"] == "correction_alone"
+    assert by_id["fp-1"]["premise_check"]["applied"] is True
+    assert by_id["fp-2"]["premise_check"]["mode"] == "prepended"
+    assert by_id["fp-2"]["premise_check"]["applied"] is True
+    assert (
+        "Premise check enabled: true | ran=2 | applied=2"
+        in format_false_premise_summary(summary)
+    )

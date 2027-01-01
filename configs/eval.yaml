@@ -27,6 +27,7 @@ eval:
   agent_config_path: "configs/agent.yaml"
   tools_config_path: "configs/tools.yaml"
   verify_config_path: "configs/verify.yaml"
+  agent_premise_check_enabled: false
   eval_judge:
     llm_config_path: "configs/llm.yaml"
     model: "qwen/qwen3.8-27b"
@@ -88,6 +89,9 @@ false_premise:
   holdout_questions_path: "evals/false_premise_holdout.jsonl"
   dev_output_path: "evals/false_premise_dev_outputs.jsonl"
   holdout_output_path: "evals/false_premise_holdout_outputs.jsonl"
+  dev_premise_output_path: "evals/false_premise_dev_premise_outputs.jsonl"
+  holdout_premise_output_path: "evals/false_premise_holdout_premise_outputs.jsonl"
+  premise_check_enabled: true
   llm_config_path: "configs/llm.yaml"
   index_config_path: "configs/index.yaml"
   agent_config_path: "configs/agent.yaml"
