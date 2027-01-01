@@ -208,7 +208,7 @@ tests/
 - [x] Retrieval comparison and development question set
 - [x] Agent with tools, limits and traces
 - [x] Verifier and safety (104 questions: 75 development, 29 frozen test)
-- [ ] Full evaluation (five variants measured with confidence intervals; failure analysis pending)
+- [x] Full evaluation: five variants, confidence intervals, failure analysis
 - [ ] API, web interface, Docker and CI
 - [ ] Demo and failure analysis
 
