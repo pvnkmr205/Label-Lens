@@ -63,6 +63,45 @@ Whether the agent beats one-pass retrieval on multi-part questions **has not bee
 
 Details: [retrieval results](docs/retrieval-results.md) · [data-quality note](docs/data-quality.md)
 
+### Request lifecycle
+ 
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant A as Agent loop
+    participant L as LLM (gpt-oss-120b)
+    participant T as Label tools
+    participant V as Verifier (gpt-oss-20b)
+ 
+    U->>A: Question
+    loop until a terminal action, within limits
+        A->>L: Question and observations so far
+        L-->>A: One JSON action
+        alt lookup
+            A->>T: search_labels / get_section / list_drugs
+            T-->>A: Passages with chunk IDs
+        else clarify or refuse
+            A-->>U: Clarifying question or refusal
+        else draft answer
+            A->>A: Citation check on every sentence
+            A->>V: Claims and cited passages
+            V-->>A: Verdict per claim
+        end
+    end
+    A-->>U: Verified, cited answer
+```
+ 
+| Control | Behaviour |
+|---|---|
+| Limits per question | 6 lookups, 2 empty searches, 16,000 tokens |
+| Citation check | A draft with an uncited sentence is returned to the model |
+| Verification | Unsupported claims are removed if they are half or fewer; otherwise one retry, then abstain |
+| Refusal | Personal medical advice, or nothing in the labels answers the question |
+| Failures | Model, tool or verifier errors are reported as errors, not as label refusals |
+ 
+The loop is written by hand, with no agent framework.
+
 ### Safety testing
 
 | Check | Result |
