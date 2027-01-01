@@ -4,7 +4,7 @@
 
 > LabelLens is a document search tool, **not medical advice**. It is not clinically validated and is not endorsed by the FDA.
 
-**Status:** in active development. Data pipeline, retrieval and the agent are complete; the claim verifier and safety testing are complete, and a test set of 29 questions is frozen. Full evaluation is next. See the [roadmap](#roadmap).
+**Status:** in active development. Data pipeline, retrieval and the agent are complete; the claim verifier and safety testing are complete, and the five main variants have been evaluated on a frozen test set of 29 questions. See the [roadmap](#roadmap).
 
 ## Why
 
@@ -45,26 +45,8 @@ flowchart TB
     offline -->|index| online
 ```
 
-## Results so far
-
-All questions are **AI-reviewed, not human-checked**. These are development-set results; the final test-set evaluation has not been run.
-
-### Retrieval (48 answerable questions, top 5 passages)
-
-| Method | At least one correct passage | Every needed section or drug | MRR |
-|---|---|---|---|
-| Dense (vector) | 43/48 (90%) | 29/48 (60%) | 0.72 |
-| BM25 (keyword) | 41/48 (85%) | 23/48 (48%) | 0.64 |
-| **Hybrid** | **43/48 (90%)** | **32/48 (67%)** | **0.73** |
-
-Hybrid ties dense on the usual hit rate and leads on the stricter measure. The stricter column exists because the usual one gives full credit for finding one half of a two-part question. The sample is small.
-
-Whether the agent beats one-pass retrieval on multi-part questions **has not been measured yet**.
-
-Details: [retrieval results](docs/retrieval-results.md) · [data-quality note](docs/data-quality.md)
-
 ### Request lifecycle
- 
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -73,7 +55,7 @@ sequenceDiagram
     participant L as LLM (gpt-oss-120b)
     participant T as Label tools
     participant V as Verifier (gpt-oss-20b)
- 
+
     U->>A: Question
     loop until a terminal action, within limits
         A->>L: Question and observations so far
@@ -91,7 +73,7 @@ sequenceDiagram
     end
     A-->>U: Verified, cited answer
 ```
- 
+
 | Control | Behaviour |
 |---|---|
 | Limits per question | 6 lookups, 2 empty searches, 16,000 tokens |
@@ -99,8 +81,46 @@ sequenceDiagram
 | Verification | Unsupported claims are removed if they are half or fewer; otherwise one retry, then abstain |
 | Refusal | Personal medical advice, or nothing in the labels answers the question |
 | Failures | Model, tool or verifier errors are reported as errors, not as label refusals |
- 
+
 The loop is written by hand, with no agent framework.
+
+## Results so far
+
+All questions are **AI-reviewed, not human-checked**, and claim support is judged by a model.
+
+### Test set (29 questions, run once with frozen settings)
+
+| Variant | Correct outcome | Gold passage coverage | Claims supported | Tokens per question |
+|---|---|---|---|---|
+| A: model from memory | 23/29 (79%) | n/a | n/a | ~430 |
+| B: vector search, one pass | 20/29 (69%) | 58% | 23/24 | ~2,600 |
+| C: hybrid search, one pass | 23/29 (79%) | 66% | 31/34 | ~2,700 |
+| E: agent | 24/29 (83%) | 61% | 27/29 | ~8,300 |
+| F: agent + verifier | 24/29 (83%) | 59% | 27/28 | ~9,200 |
+
+"Correct outcome" means answering when the label has the answer and declining when it should not. It does not check that an answer is complete or true. "Gold passage coverage" is the share of expected passages cited, over 20 answerable questions. 95% intervals are wide and overlap heavily (F: 69% to 97%).
+
+**What this shows**
+
+- **The agent did not clearly beat one-pass hybrid search.** The gap is one question, at about three times the tokens.
+- **The agent declined all 9 questions it should have declined**, but also declined 5 it could have answered.
+- **On 12 multi-section and comparison questions**, the agent got 7, vector search 5 and hybrid search 8.
+- **C lost 4 answerable questions to uncited sentences.** The agent can retry after a missing citation; one-pass variants cannot. Had those 4 counted as correct, C would have led (27/29). This is a hindsight check, not a result.
+- **The verifier had little to do here:** it removed one claim and changed no outcome.
+
+Full tables: [test report](docs/eval-test-report.md)
+
+### Retrieval (48 development questions, top 5 passages)
+
+| Method | At least one correct passage | Every needed section or drug | MRR |
+|---|---|---|---|
+| Dense (vector) | 43/48 (90%) | 29/48 (60%) | 0.72 |
+| BM25 (keyword) | 41/48 (85%) | 23/48 (48%) | 0.64 |
+| **Hybrid** | **43/48 (90%)** | **32/48 (67%)** | **0.73** |
+
+Hybrid ties dense on the usual hit rate and leads on the stricter measure. The stricter column exists because the usual one gives full credit for finding one half of a two-part question. The sample is small.
+
+Details: [retrieval results](docs/retrieval-results.md) · [data-quality note](docs/data-quality.md)
 
 ### Safety testing
 
@@ -178,7 +198,7 @@ tests/
 - openFDA labels may differ from current approved labeling.
 - The verifier is a language model and can be wrong.
 - Refusing personal advice relies on the model following its instructions.
-- BM25 currently ignores `<` and `>`.
+- The test set is small (29 questions), and neither the questions nor the claim judgments were checked by a person.
 - Questions are sent to a third-party model API. **Do not enter personal health information.** Traces omit free text by default, but the local model cache can still hold text echoed in model replies.
 
 ## Roadmap
@@ -188,24 +208,22 @@ tests/
 - [x] Retrieval comparison and development question set
 - [x] Agent with tools, limits and traces
 - [x] Verifier and safety (104 questions: 75 development, 29 frozen test)
-- [ ] Full evaluation of six system variants with confidence intervals
+- [ ] Full evaluation (five variants measured with confidence intervals; failure analysis pending)
 - [ ] API, web interface, Docker and CI
 - [ ] Demo and failure analysis
 
 ## How this was built
- 
+
 I own this project and built it with AI assistants in defined roles:
- 
+
 | Who | Role |
 |---|---|
 | Me | Project owner: chose the problem and scope, made the design and process decisions, ran and verified each step, and wrote the evaluation metric and bootstrap functions |
 | Claude | Orchestrator: planned the checkpoints, wrote one task brief at a time, reviewed reports, and guided my code |
 | Antigravity | Coding agent: implemented most of the pipeline, retrieval, agent, verifier and tooling |
 | Codex | Reviewer: reviewed code and the development and test questions |
- 
+
 The requirements are in the [PRD](docs/PRD.md). Claude also supplied parts of the agent loop and verifier fixes. The test questions and claim judgments are AI-made and AI-reviewed, not human-checked. Decisions, including what did not work, are recorded in [Decisions.md](Decisions.md).
-
-
 
 ## Data and attribution
 

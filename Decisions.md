@@ -1,5 +1,25 @@
 # LabelLens decisions
 
+## 2027-01-01: test results (frozen setup, 29 questions)
+- Correct outcome: A 23, B 20, C 23, E 24, F 24. Gold coverage B 58%, C 66%, E 61%, F 59%. Claims supported B 23/24, C 31/34, E 27/29, F 27/28.
+- The agent did not clearly beat one-pass hybrid, at about 3x the tokens. E refused 9/9 it should have, and wrongly refused 5. Verifier removed one claim.
+- Caveat: C had 4 uncited-sentence errors on answerable questions; the agent can retry, one-pass cannot.
+- Report as is. No tuning and rerunning on the test set. Open: failure analysis.
+
+## 2027-01-01: test outputs complete
+- All 145 records saved (29 questions, 5 variants). 9 errors: 7 flagged_uncited (B 3, C 4, kept) and 2 API errors in A (test-015, test-018), each rerun once under the rule above.
+- Next: judge the test outputs, then generate the test report.
+
+## 2026-12-30: test run progress and error rule
+- 83 records saved (about 17 of 29 questions). Windows file lock once (PermissionError on save); rerun resumed cleanly.
+- Rule set before seeing scores: an API error (test-015, variant A) is rerun once with unchanged settings. flagged_uncited answers are model output and stay as errors.
+- Report as a limitation: the agent can retry after a missing citation, one-pass variants cannot.
+
+## 2026-12-30: evaluation setup frozen before the test run
+- Metrics: outcome accuracy, gold citation coverage, faithfulness (judge qwen/qwen3.8-27b, separate from the verifier's gpt-oss-20b), 95% bootstrap intervals. Passed 6/6 altered claim pairs.
+- From the first test call, do not change prompts, settings or scoring. If a bug forces a change, record it and rerun every affected variant.
+- Dev report (9 questions) is a pipeline check, not a result. Zero-width intervals there do not mean certainty.
+
 ## 2026-12-29: cp6 dev runs
 - Groq limit confirmed by a 429 error: 100 requests a day on openai/gpt-oss-120b. The test run will take about 3 days.
 - Found on dev: verification strips list intros and bullets even when no claim is removed; latency includes rate-limit waits. Fix both before the test run.
