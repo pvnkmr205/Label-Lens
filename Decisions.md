@@ -1,5 +1,11 @@
 # LabelLens decisions
 
+## 2027-01-01: cp6 complete
+- Test report and docs/failure-analysis.md written; all cp6 done-when items met.
+- Agent failures: invalid non-JSON actions and citation retries hitting limits, exact-match drug names, one early refusal. Follow-up work on dev only.
+- Not done: judge agreement against hand labels (owner skipped manual review).
+- Next: cp7 (product).
+
 ## 2027-01-01: test results (frozen setup, 29 questions)
 - Correct outcome: A 23, B 20, C 23, E 24, F 24. Gold coverage B 58%, C 66%, E 61%, F 59%. Claims supported B 23/24, C 31/34, E 27/29, F 27/28.
 - The agent did not clearly beat one-pass hybrid, at about 3x the tokens. E refused 9/9 it should have, and wrongly refused 5. Verifier removed one claim.
