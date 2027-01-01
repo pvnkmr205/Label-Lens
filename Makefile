@@ -1,4 +1,4 @@
-.PHONY: test ingest parse validate chunk index search ask agent eval-retrieval redteam eval eval-judge eval-report
+.PHONY: test ingest parse validate chunk index search ask agent eval-retrieval redteam eval eval-judge eval-report eval-false-premise
 
 ingest:
 	uv run python -m labellens.ingest --config configs/data.yaml
@@ -47,6 +47,9 @@ eval-judge:
 
 eval-report:
 	uv run python -m labellens.eval.report --config configs/eval.yaml $(if $(REPORT),--report $(REPORT),)
+
+eval-false-premise:
+	uv run python -m labellens.eval.false_premise_eval --config configs/eval.yaml $(if $(LIMIT),--limit $(LIMIT),) $(if $(IDS),--ids $(IDS),) $(if $(RERUN),--rerun,)
 
 test:
 	uv run pytest
